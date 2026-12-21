@@ -146,12 +146,13 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
         await self._command(write)
 
     async def async_set_boost(self, on: bool) -> None:
-        await self.demand.async_release_boost(on)
-
         async def write() -> None:
             if on:
                 await self.client.async_write_coil(COIL_SNOOZE, False)
             await self.client.async_write_coil(COIL_BOOST, on)
+            # Only a write that went through hands the boost to the user; otherwise
+            # the controller must still end its own.
+            await self.demand.async_release_boost(on)
 
         await self._command(write)
 

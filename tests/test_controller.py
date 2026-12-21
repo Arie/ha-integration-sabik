@@ -917,3 +917,40 @@ async def test_user_switching_boost_off_keeps_it_off_for_the_spike(
 
     assert coordinator.demand.decision.boost is True
     assert ("coil", 16, True) not in fake_client.writes
+
+
+async def test_failed_user_boost_off_keeps_the_demand_boost_owned(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    coordinator = entry.runtime_data
+
+    fake_client.fail_writes = True
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_set_boost(False)
+    fake_client.fail_writes = False
+    fake_client.writes.clear()
+
+    clock.now += 300
+    fake_client.ir[29] = 57
+    await coordinator.async_refresh()
+    assert fake_client.writes == [("coil", 16, False)]
+    assert coordinator.demand.active is True
+
+
+async def test_failed_user_boost_off_keeps_the_stop_retry(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    coordinator = entry.runtime_data
+
+    fake_client.fail_writes = True
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_set_fan_speed("high")
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_set_boost(False)
+    fake_client.fail_writes = False
+    fake_client.writes.clear()
+
+    await coordinator.async_refresh()
+    assert fake_client.writes == [("coil", 16, False)]
