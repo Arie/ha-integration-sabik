@@ -158,10 +158,10 @@ It chooses low, medium or high. It never goes below low and it never snoozes. Th
 
 ### Choose your sensors
 
-Go to **Settings → Devices & services → Sabik → Configure** and pick:
+Go to **Settings → Devices & services → Sabik → Configure** and pick your sensors. Both lists are optional: leave one empty and demand mode runs on the other, or on the unit's own extract humidity alone.
 
-- **CO2 sensors:** one or more. The highest reading counts.
-- **Extra humidity sensors:** one or more, for example a bathroom. The unit's own extract humidity always counts, so only add sensors for other rooms.
+- **CO2 sensors:** none, one or more. The highest reading counts.
+- **Extra humidity sensors:** none, one or more, for example a bathroom. The unit's own extract humidity always counts, so only add sensors for other rooms.
 
 An extra humidity sensor is paired with the temperature sensor on its own device. If it has none, the extract air temperature is used.
 
@@ -185,7 +185,7 @@ The high threshold must be above the medium one.
 
 The fan speeds up at once. It slows down only after the reading is well under the threshold (100 ppm for CO2, 5 points for humidity) and the speed has been held for at least 10 minutes. This keeps the fan from switching back and forth.
 
-If a sensor stops reporting, its last request is kept for 15 minutes. After that it no longer counts.
+If a CO2 sensor stops reporting, its last request is kept for 15 minutes. After that it no longer counts. A humidity sensor that stops reporting stops counting at once.
 
 ### Humidity only counts when it helps
 
