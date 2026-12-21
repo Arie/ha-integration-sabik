@@ -152,6 +152,11 @@ class DemandController:
         self._expected = None
         self._store.async_delay_save(self._data_to_save)
 
+    def connection_lost(self) -> None:
+        # The unit may come back from a power cut at another speed; that is no
+        # one's choice, so the level is written again instead of ending demand mode.
+        self._expected = None
+
     async def async_deactivate(self) -> bool:
         """End demand mode and stop a boost it started; True when it wrote."""
         self.deactivate()
@@ -298,7 +303,13 @@ class DemandController:
         if self._expected is not None and (
             data.selected_air_volume != self._expected or data.work_mode_auto
         ):
-            _LOGGER.info("Fan speed changed outside demand mode; demand mode ends")
+            _LOGGER.warning(
+                "Fan speed changed outside demand mode (HR 132 %s -> %s, auto work"
+                " mode %s); demand mode ends",
+                self._expected,
+                data.selected_air_volume,
+                "on" if data.work_mode_auto else "off",
+            )
             return await self.async_deactivate()
 
         level = FAN_SPEED_VALUES[decision.level]

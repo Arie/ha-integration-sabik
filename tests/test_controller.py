@@ -218,7 +218,7 @@ async def test_override_on_the_unit_stops_the_demand_boost(
 
 
 async def test_change_on_the_unit_ends_demand_mode(
-    hass: HomeAssistant, setup_integration, fake_client, clock
+    hass: HomeAssistant, setup_integration, fake_client, clock, caplog
 ) -> None:
     fake_client.hr[132] = 0
     entry = await _active(hass, setup_integration, fake_client)
@@ -229,6 +229,26 @@ async def test_change_on_the_unit_ends_demand_mode(
 
     assert entry.runtime_data.demand.active is False
     assert fake_client.writes == []
+    [record] = [r for r in caplog.records if "HR 132 1 -> 2" in r.getMessage()]
+    assert record.levelname == "WARNING"
+
+
+async def test_speed_changed_during_an_outage_is_written_back(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    coordinator = entry.runtime_data
+
+    fake_client.fail = True
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success is False
+
+    fake_client.fail = False
+    fake_client.hr[132] = 2  # the unit came back from a power cut at another speed
+    await coordinator.async_refresh()
+
+    assert coordinator.demand.active is True
+    assert fake_client.writes == [("hr", 132, 1)]
 
 
 async def test_auto_work_mode_ends_demand_mode(

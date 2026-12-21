@@ -87,6 +87,7 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
         try:
             data = decode(await self.client.async_read(READ_PLAN))
         except SabikModbusError as err:
+            self.demand.connection_lost()
             raise UpdateFailed(str(err)) from err
         if await self._async_apply_demand(data):
             try:
