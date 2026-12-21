@@ -120,7 +120,7 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
         self, speed: Literal["low", "medium", "high", "auto", "snooze"]
     ) -> None:
         if speed != "snooze":
-            self.demand.deactivate()
+            await self.demand.async_deactivate()
 
         async def write() -> None:
             # Order mirrors the bridge so the unit sees the same sequence.
@@ -146,7 +146,7 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
         await self._command(write)
 
     async def async_set_work_mode_auto(self, on: bool) -> None:
-        self.demand.deactivate()
+        await self.demand.async_deactivate()
 
         async def write() -> None:
             # Like the bridge's mode command: either work mode means running, not snoozed.

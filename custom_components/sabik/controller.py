@@ -113,7 +113,6 @@ class DemandController:
         await self._client.async_write_coil(COIL_WORK_MODE_AUTO, False)
         self.active = True
         self._expected = None
-        self._started_boost = False
         self._boost_ended_by_user = False
         await self._store.async_save(self._data_to_save())
 
@@ -123,6 +122,20 @@ class DemandController:
         self.active = False
         self._expected = None
         self._store.async_delay_save(self._data_to_save)
+
+    async def async_deactivate(self) -> bool:
+        """End demand mode and stop a boost it started; True when it wrote."""
+        self.deactivate()
+        if not self._started_boost:
+            return False
+        try:
+            await self._client.async_write_coil(COIL_BOOST, False)
+        except SabikModbusError as err:
+            # Ending demand mode must not fail; the flag stays so a retry can stop it.
+            _LOGGER.warning("Could not stop the demand boost: %s", err)
+            return False
+        self._started_boost = False
+        return True
 
     async def async_set_set_point(self, name: str, value: float) -> None:
         set_points = replace(self.set_points, **{name: value})
@@ -234,8 +247,7 @@ class DemandController:
             data.selected_air_volume != self._expected or data.work_mode_auto
         ):
             _LOGGER.info("Fan speed changed outside demand mode; demand mode ends")
-            self.deactivate()
-            return False
+            return await self.async_deactivate()
 
         level = FAN_SPEED_VALUES[decision.level]
         boost = decision.boost and not self._boost_ended_by_user

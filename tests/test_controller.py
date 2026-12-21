@@ -65,6 +65,7 @@ async def test_activate_writes_level_and_leaves_auto_and_snooze(
 
     writes = fake_client.writes
     assert ("coil", 17, False) in writes
+    assert ("coil", 25, False) in writes
     assert ("hr", 132, 1) in writes
     assert writes.index(("coil", 17, False)) < writes.index(("hr", 132, 1))
     assert entry.runtime_data.demand.active is True
@@ -165,6 +166,53 @@ async def test_user_ending_spike_boost_wins(
     assert entry.runtime_data.demand.decision.boost is True
     assert ("coil", 16, True) not in fake_client.writes
     assert entry.runtime_data.demand.active is True
+
+
+async def test_fixed_speed_stops_the_demand_boost(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    coordinator = entry.runtime_data
+    fake_client.writes.clear()
+
+    await coordinator.async_set_fan_speed("high")
+
+    assert fake_client.writes[0] == ("coil", 16, False)
+    assert fake_client.coil[16] is False
+    assert coordinator.demand.active is False
+
+    # Back on: the controller owns the boost again instead of pausing for it.
+    fake_client.writes.clear()
+    await coordinator.async_set_demand_mode()
+    assert ("coil", 16, True) in fake_client.writes
+    assert coordinator.demand.active is True
+
+
+async def test_auto_work_mode_stops_the_demand_boost(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    fake_client.writes.clear()
+
+    await entry.runtime_data.async_set_work_mode_auto(True)
+
+    assert fake_client.writes[0] == ("coil", 16, False)
+    assert fake_client.coil[16] is False
+    assert entry.runtime_data.demand.active is False
+
+
+async def test_override_on_the_unit_stops_the_demand_boost(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    fake_client.writes.clear()
+
+    fake_client.hr[132] = 2
+    await entry.runtime_data.async_refresh()
+
+    assert fake_client.writes == [("coil", 16, False)]
+    assert entry.runtime_data.demand.active is False
+    assert entry.runtime_data.data.boost is False
 
 
 async def test_change_on_the_unit_ends_demand_mode(
