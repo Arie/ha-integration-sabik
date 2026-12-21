@@ -12,9 +12,9 @@ from homeassistant.components.number import (
     NumberMode,
 )
 from homeassistant.const import (
-    CONCENTRATION_PARTS_PER_MILLION,
     PERCENTAGE,
     EntityCategory,
+    UnitOfRatio,
     UnitOfTemperature,
     UnitOfTime,
 )
@@ -122,11 +122,11 @@ def _set_point(
 
 SET_POINTS: tuple[SabikSetPointEntityDescription, ...] = (
     _set_point(
-        "co2_medium_threshold", "co2_medium", CONCENTRATION_PARTS_PER_MILLION,
+        "co2_medium_threshold", "co2_medium", UnitOfRatio.PARTS_PER_MILLION,
         400, 2000, 50, NumberDeviceClass.CO2,
     ),
     _set_point(
-        "co2_high_threshold", "co2_high", CONCENTRATION_PARTS_PER_MILLION,
+        "co2_high_threshold", "co2_high", UnitOfRatio.PARTS_PER_MILLION,
         400, 2000, 50, NumberDeviceClass.CO2,
     ),
     _set_point(
