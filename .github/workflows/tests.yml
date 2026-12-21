@@ -27,6 +27,10 @@ jobs:
         # matches the minimum HA; the newest HA needs its matching frontend too.
         # Upgrading it unpinned lets pip pick the build HA's constraints allow.
         run: pip install -U pytest-homeassistant-custom-component home-assistant-frontend
+      - name: Use the Bluetooth helper version Home Assistant pins
+        # pip otherwise takes the newest habluetooth, which the test plugin's
+        # fixtures for this Home Assistant version cannot patch.
+        run: pip install -c "$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')" habluetooth
       - run: pytest
 
   card:
