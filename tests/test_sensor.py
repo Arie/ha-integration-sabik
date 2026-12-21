@@ -1,6 +1,8 @@
 """Tests for the Sabik sensors."""
 
+import json
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +12,7 @@ from homeassistant.helpers.entity_registry import RegistryEntryDisabler
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
+from .test_controller import CO2, CO2_OPTIONS, clock, _spiking  # noqa: F401
 from .test_migration import OLD_ENTITIES
 
 OLD_SENSOR_IDS = [
@@ -136,3 +139,80 @@ async def test_unavailable_on_connection_loss(
     await hass.async_block_till_done()
 
     assert hass.states.get("sensor.sabik_extract_air_temperature").state == "unavailable"
+
+
+REASON = "sensor.sabik_demand_reason"
+
+
+async def test_demand_reason_unavailable_when_inactive(
+    hass: HomeAssistant, setup_integration
+) -> None:
+    await setup_integration()
+
+    assert hass.states.get(REASON).state == "unavailable"
+
+
+async def test_demand_reason_states(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    hass.states.async_set(CO2, "500")
+    entry = await setup_integration(CO2_OPTIONS)
+    await entry.runtime_data.async_set_demand_mode()
+    assert hass.states.get(REASON).state == "none"
+
+    hass.states.async_set(CO2, "900")
+    await entry.runtime_data.async_refresh()
+    assert hass.states.get(REASON).state == "co2"
+
+
+async def test_demand_reason_humidity_spike(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    await _spiking(hass, setup_integration, fake_client, clock)
+
+    assert hass.states.get(REASON).state == "humidity_spike"
+
+
+async def test_absolute_humidity_sensors(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await setup_integration()
+    indoor = hass.states.get("sensor.sabik_absolute_humidity_indoor")
+    outdoor = hass.states.get("sensor.sabik_absolute_humidity_outdoor")
+    demand = entry.runtime_data.demand
+    assert float(indoor.state) == pytest.approx(demand.absolute_humidity_indoor, abs=0.1)
+    assert float(outdoor.state) == pytest.approx(6.3, abs=0.1)
+    assert indoor.attributes["unit_of_measurement"] == "g/m³"
+
+    fake_client.coil[17] = True  # snooze: the outdoor air is not measured
+    await entry.runtime_data.async_refresh()
+
+    assert hass.states.get("sensor.sabik_absolute_humidity_indoor").state != "unavailable"
+    assert hass.states.get("sensor.sabik_absolute_humidity_outdoor").state == "unavailable"
+
+
+NEW_ENTITIES = {
+    "number": [
+        "co2_medium_threshold",
+        "co2_high_threshold",
+        "humidity_medium_threshold",
+        "humidity_high_threshold",
+        "humidity_spike_rise",
+    ],
+    "sensor": ["demand_reason", "absolute_humidity_indoor", "absolute_humidity_outdoor"],
+    "binary_sensor": ["drying_possible"],
+}
+
+
+@pytest.mark.parametrize("language", ["en", "nl"])
+def test_every_new_key_is_translated_in_both_languages(language: str) -> None:
+    path = Path(__file__).parent.parent / "custom_components/sabik/translations"
+    entity = json.loads((path / f"{language}.json").read_text())["entity"]
+
+    for platform, keys in NEW_ENTITIES.items():
+        for key in keys:
+            assert entity[platform][key]["name"], (platform, key)
+    reasons = entity["sensor"]["demand_reason"]["state"]
+    assert set(reasons) == {"none", "co2", "humidity", "co2_and_humidity", "humidity_spike"}
+    assert entity["select"]["fan_speed"]["state"]["demand"]
+    assert entity["fan"]["ventilation"]["state_attributes"]["preset_mode"]["state"]["demand"]

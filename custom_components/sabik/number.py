@@ -11,7 +11,13 @@ from homeassistant.components.number import (
     NumberEntityDescription,
     NumberMode,
 )
-from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
+from homeassistant.const import (
+    CONCENTRATION_PARTS_PER_MILLION,
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -91,6 +97,51 @@ NUMBERS: tuple[SabikNumberEntityDescription, ...] = (
 )
 
 
+@dataclass(frozen=True, kw_only=True)
+class SabikSetPointEntityDescription(NumberEntityDescription):
+    """Demand set point; ``field`` is the name in ``SetPoints``."""
+
+    field: str
+
+
+def _set_point(
+    key: str, field: str, unit: str, minimum: float, maximum: float, step: float, device_class=None
+) -> SabikSetPointEntityDescription:
+    return SabikSetPointEntityDescription(
+        key=key,
+        field=field,
+        device_class=device_class,
+        native_unit_of_measurement=unit,
+        native_min_value=minimum,
+        native_max_value=maximum,
+        native_step=step,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+    )
+
+
+SET_POINTS: tuple[SabikSetPointEntityDescription, ...] = (
+    _set_point(
+        "co2_medium_threshold", "co2_medium", CONCENTRATION_PARTS_PER_MILLION,
+        400, 2000, 50, NumberDeviceClass.CO2,
+    ),
+    _set_point(
+        "co2_high_threshold", "co2_high", CONCENTRATION_PARTS_PER_MILLION,
+        400, 2000, 50, NumberDeviceClass.CO2,
+    ),
+    _set_point(
+        "humidity_medium_threshold", "humidity_medium", PERCENTAGE,
+        40, 95, 1, NumberDeviceClass.HUMIDITY,
+    ),
+    _set_point(
+        "humidity_high_threshold", "humidity_high", PERCENTAGE,
+        40, 95, 1, NumberDeviceClass.HUMIDITY,
+    ),
+    # A rise in points, not a humidity: no device class.
+    _set_point("humidity_spike_rise", "spike_rise", PERCENTAGE, 0, 20, 1),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: SabikConfigEntry,
@@ -98,6 +149,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(SabikNumber(coordinator, desc) for desc in NUMBERS)
+    async_add_entities(SabikSetPointNumber(coordinator, desc) for desc in SET_POINTS)
 
 
 class SabikNumber(SabikEntity, NumberEntity):
@@ -118,3 +170,27 @@ class SabikNumber(SabikEntity, NumberEntity):
         # already rejects them against native_min/max_value.
         desc = self.entity_description
         await self.coordinator.async_set_register(desc.address, desc.to_raw(value))
+
+
+class SabikSetPointNumber(SabikEntity, NumberEntity):
+    """A demand set point, kept by the integration rather than the unit."""
+
+    entity_description: SabikSetPointEntityDescription
+
+    def __init__(
+        self,
+        coordinator: SabikCoordinator,
+        description: SabikSetPointEntityDescription,
+    ) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> float:
+        return getattr(self.coordinator.demand.set_points, self.entity_description.field)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.demand.async_set_set_point(
+            self.entity_description.field, value
+        )
+        self.async_write_ha_state()

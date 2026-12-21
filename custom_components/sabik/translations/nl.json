@@ -181,6 +181,22 @@
       },
       "unit_clock": {
         "name": "Klok van het apparaat"
+      },
+      "demand_reason": {
+        "name": "Reden vraagsturing",
+        "state": {
+          "none": "Geen",
+          "co2": "CO2",
+          "humidity": "Vocht",
+          "co2_and_humidity": "CO2 en vocht",
+          "humidity_spike": "Vochtpiek"
+        }
+      },
+      "absolute_humidity_indoor": {
+        "name": "Absolute luchtvochtigheid binnen"
+      },
+      "absolute_humidity_outdoor": {
+        "name": "Absolute luchtvochtigheid buiten"
       }
     },
     "binary_sensor": {
@@ -219,6 +235,9 @@
       },
       "supply_sensor_fault": {
         "name": "Storing toevoerluchtsensor"
+      },
+      "drying_possible": {
+        "name": "Drogen mogelijk"
       }
     },
     "fan": {
@@ -230,7 +249,8 @@
               "medium": "Midden",
               "high": "Hoog",
               "auto": "Automatisch",
-              "snooze": "Sluimerstand"
+              "snooze": "Sluimerstand",
+              "demand": "Vraaggestuurd"
             }
           }
         }
@@ -243,7 +263,8 @@
           "low": "Laag",
           "medium": "Midden",
           "high": "Hoog",
-          "auto": "Automatisch"
+          "auto": "Automatisch",
+          "demand": "Vraaggestuurd"
         }
       }
     },
@@ -279,6 +300,21 @@
       },
       "manual_bypass_timer": {
         "name": "Handmatige bypass-timer"
+      },
+      "co2_medium_threshold": {
+        "name": "CO2-drempel midden"
+      },
+      "co2_high_threshold": {
+        "name": "CO2-drempel hoog"
+      },
+      "humidity_medium_threshold": {
+        "name": "Vochtdrempel midden"
+      },
+      "humidity_high_threshold": {
+        "name": "Vochtdrempel hoog"
+      },
+      "humidity_spike_rise": {
+        "name": "Vochtpiek-stijging"
       }
     },
     "button": {

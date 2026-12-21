@@ -13,6 +13,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
+    CONCENTRATION_GRAMS_PER_CUBIC_METER,
     PERCENTAGE,
     EntityCategory,
     UnitOfElectricPotential,
@@ -23,6 +24,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
+from .controller import DemandController
 from .coordinator import SabikConfigEntry, SabikCoordinator
 from .entity import SabikEntity
 from .registers import (
@@ -148,6 +150,43 @@ SENSORS: tuple[SabikSensorEntityDescription, ...] = (
 )
 
 
+@dataclass(frozen=True, kw_only=True)
+class SabikDemandSensorEntityDescription(SensorEntityDescription):
+    """Sensor description with a value lookup on the demand controller."""
+
+    value_fn: Callable[[DemandController], StateType]
+
+
+def _absolute_humidity(key: str) -> SabikDemandSensorEntityDescription:
+    return SabikDemandSensorEntityDescription(
+        key=key,
+        device_class=SensorDeviceClass.ABSOLUTE_HUMIDITY,
+        native_unit_of_measurement=CONCENTRATION_GRAMS_PER_CUBIC_METER,
+        suggested_display_precision=1,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda demand: getattr(demand, key),
+    )
+
+
+def _demand_reason(demand: DemandController) -> str | None:
+    # Without demand mode there is no reasoning to show.
+    if not demand.active or demand.decision is None:
+        return None
+    return demand.decision.reason
+
+
+DEMAND_SENSORS: tuple[SabikDemandSensorEntityDescription, ...] = (
+    SabikDemandSensorEntityDescription(
+        key="demand_reason",
+        device_class=SensorDeviceClass.ENUM,
+        options=["none", "co2", "humidity", "co2_and_humidity", "humidity_spike"],
+        value_fn=_demand_reason,
+    ),
+    _absolute_humidity("absolute_humidity_indoor"),
+    _absolute_humidity("absolute_humidity_outdoor"),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: SabikConfigEntry,
@@ -155,6 +194,9 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(SabikSensor(coordinator, desc) for desc in SENSORS)
+    async_add_entities(
+        SabikDemandSensor(coordinator, desc) for desc in DEMAND_SENSORS
+    )
 
 
 class SabikSensor(SabikEntity, SensorEntity):
@@ -169,3 +211,23 @@ class SabikSensor(SabikEntity, SensorEntity):
     @property
     def native_value(self) -> StateType | datetime:
         return self.entity_description.value_fn(self.coordinator.data)
+
+
+class SabikDemandSensor(SabikEntity, SensorEntity):
+    entity_description: SabikDemandSensorEntityDescription
+
+    def __init__(
+        self,
+        coordinator: SabikCoordinator,
+        description: SabikDemandSensorEntityDescription,
+    ) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> StateType:
+        return self.entity_description.value_fn(self.coordinator.demand)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None

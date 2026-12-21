@@ -69,6 +69,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(SabikBinarySensor(coordinator, desc) for desc in BINARY_SENSORS)
+    async_add_entities([SabikDryingPossible(coordinator)])
 
 
 class SabikBinarySensor(SabikEntity, BinarySensorEntity):
@@ -85,3 +86,19 @@ class SabikBinarySensor(SabikEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         return self.entity_description.is_on_fn(self.coordinator.data)
+
+
+class SabikDryingPossible(SabikEntity, BinarySensorEntity):
+    """Whether outdoor air is dry enough to dry the house; unknown inputs make it unavailable."""
+
+    def __init__(self, coordinator: SabikCoordinator) -> None:
+        super().__init__(coordinator, "drying_possible")
+
+    @property
+    def is_on(self) -> bool | None:
+        decision = self.coordinator.demand.decision
+        return None if decision is None else decision.drying_possible
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None

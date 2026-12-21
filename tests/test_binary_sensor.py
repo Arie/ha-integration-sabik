@@ -4,6 +4,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_registry import RegistryEntryDisabler
+from .test_controller import clock  # noqa: F401
 
 OLD_BINARY_SENSOR_IDS = [
     "binary_sensor.sabik_filter_alarm",
@@ -76,3 +77,21 @@ async def test_unit_inputs(
 
     assert hass.states.get(entity_id).state == "on"
     assert er.async_get(hass).async_get(entity_id).disabled_by is None
+
+
+async def test_drying_possible_on_off_and_unavailable(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entity_id = "binary_sensor.sabik_drying_possible"
+    entry = await setup_integration()
+    assert hass.states.get(entity_id).state == "on"
+
+    # Outdoor air as humid as the extract air leaves nothing to dry with.
+    fake_client.ir[31] = fake_client.ir[29]
+    fake_client.ir[27] = fake_client.ir[25]
+    await entry.runtime_data.async_refresh()
+    assert hass.states.get(entity_id).state == "off"
+
+    fake_client.coil[17] = True  # snooze: outdoor readings are not usable
+    await entry.runtime_data.async_refresh()
+    assert hass.states.get(entity_id).state == "unavailable"

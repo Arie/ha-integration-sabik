@@ -89,3 +89,41 @@ async def test_snooze_register_without_coil_has_no_preset(
     await setup_integration()
 
     assert hass.states.get(ENTITY).attributes["preset_mode"] is None
+
+
+async def test_fan_preset_demand(
+    hass: HomeAssistant, setup_integration
+) -> None:
+    entry = await setup_integration()
+    attributes = hass.states.get(ENTITY).attributes
+    assert attributes["preset_modes"][-1] == "demand"
+
+    await _call(hass, "set_preset_mode", preset_mode="demand")
+
+    assert entry.runtime_data.demand.active is True
+    assert hass.states.get(ENTITY).attributes["preset_mode"] == "demand"
+
+
+async def test_fan_reports_snooze_over_demand(
+    hass: HomeAssistant, setup_integration, fake_client
+) -> None:
+    entry = await setup_integration()
+    await _call(hass, "set_preset_mode", preset_mode="demand")
+
+    fake_client.coil[17] = True
+    await entry.runtime_data.async_refresh()
+
+    assert entry.runtime_data.demand.active is True
+    assert hass.states.get(ENTITY).attributes["preset_mode"] == "snooze"
+
+
+async def test_fan_turn_off_keeps_demand_armed(
+    hass: HomeAssistant, setup_integration
+) -> None:
+    entry = await setup_integration()
+    await _call(hass, "set_preset_mode", preset_mode="demand")
+
+    await _call(hass, "turn_off")
+
+    assert entry.runtime_data.demand.active is True
+    assert hass.states.get(ENTITY).state == "off"

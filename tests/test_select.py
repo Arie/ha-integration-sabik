@@ -51,3 +51,38 @@ async def test_snooze_reads_as_unknown(
     await setup_integration()
 
     assert hass.states.get(ENTITY).state == "unknown"
+
+
+async def test_select_demand_activates(
+    hass: HomeAssistant, setup_integration, fake_client
+) -> None:
+    entry = await setup_integration()
+
+    await _select(hass, "demand")
+
+    assert entry.runtime_data.demand.active is True
+    assert hass.states.get(ENTITY).state == "demand"
+
+
+async def test_select_shows_demand_while_snoozed(
+    hass: HomeAssistant, setup_integration, fake_client
+) -> None:
+    entry = await setup_integration()
+    await _select(hass, "demand")
+
+    fake_client.coil[17] = True
+    await entry.runtime_data.async_refresh()
+
+    assert hass.states.get(ENTITY).state == "demand"
+
+
+async def test_select_fixed_speed_leaves_demand(
+    hass: HomeAssistant, setup_integration, fake_client
+) -> None:
+    entry = await setup_integration()
+    await _select(hass, "demand")
+
+    await _select(hass, "low")
+
+    assert entry.runtime_data.demand.active is False
+    assert hass.states.get(ENTITY).state == "low"

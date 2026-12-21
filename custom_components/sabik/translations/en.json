@@ -181,6 +181,22 @@
       },
       "unit_clock": {
         "name": "Unit clock"
+      },
+      "demand_reason": {
+        "name": "Demand reason",
+        "state": {
+          "none": "None",
+          "co2": "CO2",
+          "humidity": "Humidity",
+          "co2_and_humidity": "CO2 and humidity",
+          "humidity_spike": "Humidity spike"
+        }
+      },
+      "absolute_humidity_indoor": {
+        "name": "Absolute humidity indoor"
+      },
+      "absolute_humidity_outdoor": {
+        "name": "Absolute humidity outdoor"
       }
     },
     "binary_sensor": {
@@ -219,6 +235,9 @@
       },
       "supply_sensor_fault": {
         "name": "Supply air sensor fault"
+      },
+      "drying_possible": {
+        "name": "Drying possible"
       }
     },
     "fan": {
@@ -230,7 +249,8 @@
               "medium": "Medium",
               "high": "High",
               "auto": "Auto",
-              "snooze": "Snooze"
+              "snooze": "Snooze",
+              "demand": "Demand"
             }
           }
         }
@@ -243,7 +263,8 @@
           "low": "Low",
           "medium": "Medium",
           "high": "High",
-          "auto": "Auto"
+          "auto": "Auto",
+          "demand": "Demand"
         }
       }
     },
@@ -279,6 +300,21 @@
       },
       "manual_bypass_timer": {
         "name": "Manual bypass timer"
+      },
+      "co2_medium_threshold": {
+        "name": "CO2 medium threshold"
+      },
+      "co2_high_threshold": {
+        "name": "CO2 high threshold"
+      },
+      "humidity_medium_threshold": {
+        "name": "Humidity medium threshold"
+      },
+      "humidity_high_threshold": {
+        "name": "Humidity high threshold"
+      },
+      "humidity_spike_rise": {
+        "name": "Humidity spike rise"
       }
     },
     "button": {

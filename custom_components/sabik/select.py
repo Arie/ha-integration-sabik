@@ -14,7 +14,8 @@ from .entity import SabikEntity
 PARALLEL_UPDATES = 1
 
 # Snooze is a separate switch, so it is not offered as an option.
-OPTIONS = ["low", "medium", "high", "auto"]
+# Demand is a mode of this integration, not a value of HR 132.
+OPTIONS = ["low", "medium", "high", "auto", "demand"]
 
 
 async def async_setup_entry(
@@ -33,10 +34,16 @@ class SabikFanSpeedSelect(SabikEntity, SelectEntity):
 
     @property
     def current_option(self) -> str | None:
+        # Demand mode drives HR 132 itself, so the register says nothing about it.
+        if self.coordinator.demand.active:
+            return "demand"
         speed = self.coordinator.data.fan_speed
         return speed if speed in OPTIONS else None
 
     async def async_select_option(self, option: str) -> None:
+        if option == "demand":
+            await self.coordinator.async_set_demand_mode()
+            return
         await self.coordinator.async_set_fan_speed(
             cast(Literal["low", "medium", "high", "auto"], option)
         )

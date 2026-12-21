@@ -14,7 +14,7 @@ from .registers import COIL_SNOOZE
 
 PARALLEL_UPDATES = 1
 
-PRESET_MODES = ["low", "medium", "high", "auto", "snooze"]
+PRESET_MODES = ["low", "medium", "high", "auto", "snooze", "demand"]
 
 
 async def async_setup_entry(
@@ -46,6 +46,8 @@ class SabikFan(SabikEntity, FanEntity):
         data = self.coordinator.data
         if data.snooze:
             return "snooze"
+        if self.coordinator.demand.active:
+            return "demand"
         # HR 132 keeps "snooze" only while the coil is set; without it the speed is unknown.
         return data.fan_speed if data.fan_speed in PRESET_MODES[:4] else None
 
@@ -65,6 +67,9 @@ class SabikFan(SabikEntity, FanEntity):
         await self.coordinator.async_set_fan_speed("snooze")
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
+        if preset_mode == "demand":
+            await self.coordinator.async_set_demand_mode()
+            return
         await self.coordinator.async_set_fan_speed(
             cast(Literal["low", "medium", "high", "auto", "snooze"], preset_mode)
         )
