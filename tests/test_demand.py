@@ -143,6 +143,19 @@ def test_forced_low_skips_margin_but_keeps_hold():
     assert decisions[2].reason == "none"
 
 
+def test_humidity_vote_is_low_while_drying_is_impossible():
+    wet = {"out_rh": 80, "out_t": 30}
+    decisions = run(
+        [
+            (0, inputs(rh=82)),
+            (60, inputs(rh=82, **wet)),
+            (700, inputs(rh=76, **wet)),
+            (760, inputs(rh=76)),
+        ]
+    )
+    assert [d.level for d in decisions] == ["high", "high", "low", "medium"]
+
+
 def test_missing_reading_keeps_vote_for_grace_period():
     levels = [
         d.level

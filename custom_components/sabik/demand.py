@@ -176,7 +176,6 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
             HUMIDITY_MARGIN,
             now,
         )
-        humidity_votes[source.key] = vote
         possible = _drying(source, inputs, state.drying.get(source.key, False))
         # Unknown restarts the hysteresis from "off".
         drying[source.key] = bool(possible)
@@ -184,6 +183,10 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
             extract_drying = possible
         if possible:
             effective_humidity = max(effective_humidity, vote.level)
+        else:
+            # Forced low, so a returning drying check starts from today's reading.
+            vote = Vote(0, vote.seen)
+        humidity_votes[source.key] = vote
 
         history = tuple(
             r for r in state.readings.get(source.key, ()) if now - r[0] <= SPIKE_WINDOW
