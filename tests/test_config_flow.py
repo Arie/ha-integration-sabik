@@ -9,7 +9,9 @@ from homeassistant.data_entry_flow import FlowResultType
 from custom_components.sabik import config_flow
 from custom_components.sabik.const import (
     CONF_BAUDRATE,
+    CONF_CO2_SENSORS,
     CONF_HOST,
+    CONF_HUMIDITY_SENSORS,
     CONF_PARITY,
     CONF_PORT,
     CONF_SCAN_INTERVAL,
@@ -176,3 +178,75 @@ async def test_by_id_preferred(hass: HomeAssistant) -> None:
     assert ports == {
         "/dev/serial/by-id/usb-FTDI_X": "FT232R USB UART (/dev/serial/by-id/usb-FTDI_X)"
     }
+
+
+async def _open_options(hass: HomeAssistant, entry):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+    return result
+
+
+def _suggested(result) -> dict:
+    return {
+        str(key): key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if key.description
+    }
+
+
+async def test_options_flow_saves_sensor_lists(
+    hass: HomeAssistant, setup_integration, client
+) -> None:
+    entry = await setup_integration()
+    result = await _open_options(hass, entry)
+    sensors = {
+        CONF_CO2_SENSORS: ["sensor.a", "sensor.b"],
+        CONF_HUMIDITY_SENSORS: ["sensor.h"],
+    }
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], sensors
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == sensors
+
+
+async def test_options_flow_fields_are_optional(
+    hass: HomeAssistant, setup_integration, client
+) -> None:
+    entry = await setup_integration()
+    result = await _open_options(hass, entry)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {CONF_CO2_SENSORS: [], CONF_HUMIDITY_SENSORS: []}
+
+
+async def test_options_flow_prefills_current_values(
+    hass: HomeAssistant, setup_integration, client
+) -> None:
+    options = {CONF_CO2_SENSORS: ["sensor.a"], CONF_HUMIDITY_SENSORS: ["sensor.h"]}
+    entry = await setup_integration(options)
+    result = await _open_options(hass, entry)
+    assert _suggested(result) == options
+
+
+async def test_options_flow_opens_with_a_removed_sensor(
+    hass: HomeAssistant, setup_integration, client
+) -> None:
+    entry = await setup_integration({CONF_CO2_SENSORS: ["sensor.gone"]})
+    result = await _open_options(hass, entry)
+    assert not result.get("errors")
+    assert _suggested(result)[CONF_CO2_SENSORS] == ["sensor.gone"]
+
+
+async def test_saving_options_reloads_entry(
+    hass: HomeAssistant, setup_integration, client
+) -> None:
+    entry = await setup_integration()
+    before = entry.runtime_data
+    result = await _open_options(hass, entry)
+    await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_CO2_SENSORS: ["sensor.a"]}
+    )
+    await hass.async_block_till_done()
+    assert entry.runtime_data is not before

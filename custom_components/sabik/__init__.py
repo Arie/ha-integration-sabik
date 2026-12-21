@@ -60,6 +60,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SabikConfigEntry) -> boo
         raise
 
     entry.async_on_unload(lambda: async_stop_monitor(hass, entry.entry_id))
+    # The controller reads the sensor lists from the options; reload to apply a change.
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await _async_check_migration(hass, entry)
 
     @callback
@@ -87,6 +89,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SabikConfigEntry) -> boo
         async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _mqtt_entry_changed)
     )
     return True
+
+
+async def _async_options_updated(hass: HomeAssistant, entry: SabikConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def _async_check_migration(

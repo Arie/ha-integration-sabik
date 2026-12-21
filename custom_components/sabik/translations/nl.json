@@ -56,6 +56,18 @@
       "already_configured": "Deze unit is al geconfigureerd"
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sensoren voor de vraaggestuurde modus",
+        "description": "De afzuigvochtigheid van het apparaat zelf wordt altijd gebruikt, voeg dus alleen sensoren van andere ruimtes toe.",
+        "data": {
+          "co2_sensors": "CO2-sensoren",
+          "humidity_sensors": "Extra vochtsensoren"
+        }
+      }
+    }
+  },
   "selector": {
     "parity": {
       "options": {

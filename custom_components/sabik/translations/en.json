@@ -56,6 +56,18 @@
       "already_configured": "This unit is already configured"
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sensors for demand mode",
+        "description": "The unit's own extract humidity is always used, so only add sensors for other rooms.",
+        "data": {
+          "co2_sensors": "CO2 sensors",
+          "humidity_sensors": "Extra humidity sensors"
+        }
+      }
+    }
+  },
   "selector": {
     "parity": {
       "options": {

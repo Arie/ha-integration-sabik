@@ -7,10 +7,17 @@ import os
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -24,7 +31,9 @@ from serial.tools.list_ports import comports
 from . import modbus
 from .const import (
     CONF_BAUDRATE,
+    CONF_CO2_SENSORS,
     CONF_HOST,
+    CONF_HUMIDITY_SENSORS,
     CONF_PARITY,
     CONF_PORT,
     CONF_SCAN_INTERVAL,
@@ -95,6 +104,12 @@ def _select(options: list[str], translation_key: str | None = None) -> SelectSel
     return SelectSelector(config)
 
 
+def _sensors(device_class: str) -> EntitySelector:
+    return EntitySelector(
+        EntitySelectorConfig(domain="sensor", device_class=device_class, multiple=True)
+    )
+
+
 def _common_advanced() -> dict[Any, Any]:
     return {
         vol.Required(CONF_SLAVE, default=DEFAULT_SLAVE): _number(1, 247),
@@ -119,8 +134,39 @@ def _network_schema() -> vol.Schema:
     )
 
 
+class SabikOptionsFlow(OptionsFlow):
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            # An emptied selector is omitted from the input; store it as an empty list.
+            return self.async_create_entry(
+                data={
+                    CONF_CO2_SENSORS: user_input.get(CONF_CO2_SENSORS, []),
+                    CONF_HUMIDITY_SENSORS: user_input.get(CONF_HUMIDITY_SENSORS, []),
+                }
+            )
+
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_CO2_SENSORS): _sensors("carbon_dioxide"),
+                vol.Optional(CONF_HUMIDITY_SENSORS): _sensors("humidity"),
+            }
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, self.config_entry.options
+            ),
+        )
+
+
 class SabikConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    def async_get_options_flow(config_entry: ConfigEntry) -> SabikOptionsFlow:
+        return SabikOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
