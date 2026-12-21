@@ -1,12 +1,12 @@
 # Sabik for Home Assistant
 
-[![Open your Home Assistant instance and open this repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Arie&repository=ha-integration-sabik&category=integration)
+[![Open your Home Assistant instance and add this repository to the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Arie&repository=ha-integration-sabik&category=integration)
 
 A native Home Assistant integration for the S&P Sabik heat recovery unit (Sabik 350; other Sabik sizes with the same Modbus register map should work but are untested).
 
 - Talks Modbus directly to the unit: over a USB/RS485 adapter on the Home Assistant host, or over the network through ser2net or an RS485 gateway.
 - Needs no MQTT broker, no separate bridge and no YAML. Everything is set up in the UI.
-- Ships the Sabik dashboard card, which registers itself: no separate HACS frontend install and no Lovelace resource.
+- Ships the Sabik dashboard card, which registers itself: no separate card to install and no dashboard resource to add.
 - Replaces the [Ruby Modbus→MQTT bridge](https://github.com/Arie/sabik) and the [separate card](https://github.com/Arie/lovelace-sabik), with a one-click migration that keeps your entity IDs and history.
 
 Requires Home Assistant **2026.10.4** or newer.
@@ -39,9 +39,13 @@ The unit's factory settings are Modbus RTU, 19200 baud, 8 data bits, even parity
 
 ## Install
 
-1. Open HACS, open the menu (⋮) and choose **Custom repositories**. Add `https://github.com/Arie/ha-integration-sabik` with type **Integration**. Or click the badge at the top of this page.
-2. Search for **Sabik** in HACS and **Download** it.
+Sabik installs from Home Assistant's built-in Marketplace, as a custom repository.
+
+1. Open the **Marketplace** from **Settings**, open its menu and choose **Custom repositories**. Under **Add from a GitHub link**, enter `https://github.com/Arie/ha-integration-sabik` with type **Integration**. Or click the badge at the top of this page. The Marketplace asks you to connect GitHub first if you haven't yet.
+2. Find **Sabik** in the Marketplace and **Install** it.
 3. Restart Home Assistant.
+
+New versions show up as an update in Home Assistant (`update.sabik`). Each update needs a restart.
 
 ## Configure
 
@@ -97,7 +101,7 @@ Before saving, the integration reads one register from the unit. If that fails y
 
 ### Changing settings later
 
-There is no reconfigure option yet. To change the port, host or address, delete the Sabik entry and add it again. Entity IDs and history are kept, because the new entities get the same IDs.
+There is no reconfigure option yet. To change the port, host or address, delete the Sabik entry and add it again. Entity IDs and history are kept, because the new entities get the same IDs. The [demand mode](#demand-mode) settings are not kept: the sensor selection and the set points go back to their defaults and demand mode is off, so set them again afterwards.
 
 ## Entities
 
@@ -155,6 +159,8 @@ Entity IDs are English on every Home Assistant language; friendly names follow y
 In demand mode the integration picks the fan speed for you, based on the CO2 and humidity in your home. Pick **Demand** on the fan speed select (`select.sabik_fan_speed`), in the fan presets of `fan.sabik`, or on the card's fan menu.
 
 It chooses low, medium or high. It never goes below low and it never snoozes. The unit's own automatic mode is not used while demand mode runs.
+
+The entity IDs in this section can differ on your system. If the Sabik device was already in an area when demand mode arrived with an update, Home Assistant puts that area in front, for example `number.zolder_sabik_co2_medium_threshold` for area *Zolder*. All of them are on the Sabik device page.
 
 ### Choose your sensors
 
@@ -259,7 +265,7 @@ If you used the Ruby bridge ([Arie/sabik](https://github.com/Arie/sabik)) and th
    - The confirm step clears the bridge's MQTT discovery topics, removes the old MQTT entities and devices, and gives the new entities the old IDs.
    - The summary shows how many entities were renamed and removed, and lists any that couldn't be renamed.
 5. **Remove the old card**, or it may load instead of the new one:
-   - In HACS, uninstall **Sabik Card**.
+   - In the Marketplace, uninstall **Sabik Card**.
    - In **Settings → Dashboards → ⋮ → Resources**, delete any remaining `sabik-card.js` resource (for example `/local/lovelace-sabik/sabik-card.js` if you installed it by hand).
    - If your resources are in YAML (`lovelace:` → `resources:` in `configuration.yaml`), that page can't edit them. Remove the `sabik-card.js` line from the YAML and restart Home Assistant.
    - If you installed the card by hand, you can delete the leftover `config/www/lovelace-sabik/` folder. Nothing loads it once the resource is gone.
@@ -302,7 +308,7 @@ logger:
 
 ## Known limitations
 
-- No reconfigure option yet: delete and re-add the entry to change connection settings.
+- No reconfigure option yet: delete and re-add the entry to change connection settings. This resets the demand mode settings.
 - Week programs and other registers the old bridge didn't use aren't exposed.
 - Silencing pymodbus applies to the whole process, so it also quiets Home Assistant's built-in Modbus integration if you use that too. Enabling debug logging from the UI later doesn't undo this; use the `configuration.yaml` example under [Troubleshooting](#troubleshooting).
 
