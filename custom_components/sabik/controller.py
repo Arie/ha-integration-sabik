@@ -181,6 +181,9 @@ class DemandController:
             if e.domain == "sensor"
             and (e.device_class or e.original_device_class)
             == SensorDeviceClass.TEMPERATURE
+            # A diagnostic sensor is usually the chip, not the room.
+            and e.entity_category is None
+            and not e.disabled
         )
         return candidates[0] if candidates else None
 

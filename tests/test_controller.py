@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from unittest.mock import patch
 
 import pytest
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -720,3 +721,46 @@ async def test_humidity_counts_again_only_after_snooze_settles(
     await coordinator.async_refresh()
     assert coordinator.demand.decision.reason == "humidity"
     assert fake_client.writes == [("hr", 132, 1)]
+
+
+async def test_pairing_skips_diagnostic_and_disabled_temperatures(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    other = MockConfigEntry(domain="test")
+    other.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={("test", "bath")}
+    )
+    registry = er.async_get(hass)
+
+    def sensor(object_id: str, device_class: str, **kwargs) -> str:
+        return registry.async_get_or_create(
+            "sensor",
+            "test",
+            object_id,
+            device_id=device.id,
+            suggested_object_id=object_id,
+            original_device_class=device_class,
+            **kwargs,
+        ).entity_id
+
+    humidity = sensor("bath_humidity", "humidity")
+    chip = sensor(
+        "bath_device_temperature",
+        "temperature",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    )
+    off = sensor(
+        "bath_a_temperature", "temperature", disabled_by=er.RegistryEntryDisabler.USER
+    )
+    room = sensor("bath_temperature", "temperature")
+    assert room == "sensor.bath_temperature"
+    hass.states.async_set(humidity, "60")
+    hass.states.async_set(chip, "40", {"unit_of_measurement": "°C"})
+    hass.states.async_set(off, "30", {"unit_of_measurement": "°C"})
+    hass.states.async_set(room, "19", {"unit_of_measurement": "°C"})
+
+    with patch("custom_components.sabik.controller.decide", wraps=decide) as spy:
+        await setup_integration({CONF_HUMIDITY_SENSORS: [humidity]})
+
+    assert _source(spy, humidity).temperature == 19
