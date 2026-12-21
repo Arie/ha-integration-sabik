@@ -250,3 +250,20 @@ async def test_saving_options_reloads_entry(
     )
     await hass.async_block_till_done()
     assert entry.runtime_data is not before
+
+
+async def test_options_flow_leaves_out_the_units_own_humidity_sensors(
+    hass: HomeAssistant, setup_integration, client
+) -> None:
+    entry = await setup_integration()
+    result = await _open_options(hass, entry)
+    selectors = {str(k): v for k, v in result["data_schema"].schema.items()}
+
+    excluded = selectors[CONF_HUMIDITY_SENSORS].config["exclude_entities"]
+    assert sorted(excluded) == [
+        "sensor.sabik_rh_exhaust_air",
+        "sensor.sabik_rh_extract_air",
+        "sensor.sabik_rh_outdoor_air",
+        "sensor.sabik_rh_supply_air",
+    ]
+    assert "exclude_entities" not in selectors[CONF_CO2_SENSORS].config

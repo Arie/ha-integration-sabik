@@ -15,6 +15,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
@@ -104,10 +105,13 @@ def _select(options: list[str], translation_key: str | None = None) -> SelectSel
     return SelectSelector(config)
 
 
-def _sensors(device_class: str) -> EntitySelector:
-    return EntitySelector(
-        EntitySelectorConfig(domain="sensor", device_class=device_class, multiple=True)
+def _sensors(device_class: str, exclude: list[str] | None = None) -> EntitySelector:
+    config = EntitySelectorConfig(
+        domain="sensor", device_class=device_class, multiple=True
     )
+    if exclude:
+        config["exclude_entities"] = exclude
+    return EntitySelector(config)
 
 
 def _common_advanced() -> dict[Any, Any]:
@@ -147,10 +151,19 @@ class SabikOptionsFlow(OptionsFlow):
                 }
             )
 
+        # The unit's own humidity always counts already; the outdoor one is no room.
+        own = sorted(
+            e.entity_id
+            for e in er.async_entries_for_config_entry(
+                er.async_get(self.hass), self.config_entry.entry_id
+            )
+            if e.domain == "sensor"
+            and (e.device_class or e.original_device_class) == "humidity"
+        )
         schema = vol.Schema(
             {
                 vol.Optional(CONF_CO2_SENSORS): _sensors("carbon_dioxide"),
-                vol.Optional(CONF_HUMIDITY_SENSORS): _sensors("humidity"),
+                vol.Optional(CONF_HUMIDITY_SENSORS): _sensors("humidity", own),
             }
         )
         return self.async_show_form(
