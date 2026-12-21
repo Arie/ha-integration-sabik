@@ -1,0 +1,462 @@
+"""Demand controller: decision on every refresh, overrides and stored state."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from unittest.mock import patch
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.sabik.const import (
+    CONF_CO2_SENSORS,
+    CONF_HUMIDITY_SENSORS,
+    DOMAIN,
+)
+from custom_components.sabik.controller import SETTLE_SECONDS, DemandController
+from custom_components.sabik.demand import EXTRACT, SetPoints, decide
+
+CO2 = "sensor.living_co2"
+CO2_OPTIONS = {CONF_CO2_SENSORS: [CO2]}
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> Iterator[Clock]:
+    value = Clock()
+    with patch("custom_components.sabik.controller.monotonic", value):
+        yield value
+
+
+def _key(entry: MockConfigEntry) -> str:
+    return f"{DOMAIN}.{entry.entry_id}.demand"
+
+
+async def _active(hass, setup_integration, fake_client, co2: str = "900", **options):
+    """Set up with a CO2 sensor, switch demand mode on and clear the write log."""
+    hass.states.async_set(CO2, co2)
+    entry = await setup_integration({**CO2_OPTIONS, **options})
+    await entry.runtime_data.async_set_demand_mode()
+    fake_client.writes.clear()
+    return entry
+
+
+async def test_activate_writes_level_and_leaves_auto_and_snooze(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    hass.states.async_set(CO2, "900")
+    fake_client.hr[132] = 3
+    fake_client.coil[25] = True
+    fake_client.coil[17] = True
+    entry = await setup_integration(CO2_OPTIONS)
+
+    await entry.runtime_data.async_set_demand_mode()
+
+    writes = fake_client.writes
+    assert ("coil", 17, False) in writes
+    assert ("hr", 132, 1) in writes
+    assert writes.index(("coil", 17, False)) < writes.index(("hr", 132, 1))
+    assert entry.runtime_data.demand.active is True
+    assert entry.runtime_data.data.fan_speed == "medium"
+
+
+async def test_no_write_when_level_unchanged(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+
+    await entry.runtime_data.async_refresh()
+
+    assert fake_client.writes == []
+    assert entry.runtime_data.demand.active is True
+
+
+async def test_level_follows_co2(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client, co2="500")
+    assert fake_client.hr[132] == 0
+
+    hass.states.async_set(CO2, "1050")
+    await entry.runtime_data.async_refresh()
+
+    assert fake_client.writes == [("hr", 132, 2)]
+    assert entry.runtime_data.data.fan_speed == "high"
+
+
+async def test_snooze_pauses_without_ending(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+
+    fake_client.coil[17] = True
+    hass.states.async_set(CO2, "1050")
+    await entry.runtime_data.async_refresh()
+
+    assert fake_client.writes == []
+    assert entry.runtime_data.demand.active is True
+
+
+async def test_user_boost_pauses(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+
+    fake_client.coil[16] = True
+    hass.states.async_set(CO2, "1050")
+    await entry.runtime_data.async_refresh()
+
+    assert fake_client.writes == []
+    assert entry.runtime_data.demand.active is True
+
+
+async def _spiking(hass, setup_integration, fake_client, clock):
+    """Demand mode on with extract RH 55, then a rise to 67 five minutes later."""
+    fake_client.ir[29] = 55
+    entry = await setup_integration()
+    await entry.runtime_data.async_set_demand_mode()
+    fake_client.writes.clear()
+
+    clock.now += 300
+    fake_client.ir[29] = 67
+    await entry.runtime_data.async_refresh()
+    return entry
+
+
+async def test_spike_boost_on_and_off(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    assert fake_client.writes == [("coil", 16, True)]
+    assert entry.runtime_data.demand.decision.reason == "humidity_spike"
+
+    fake_client.writes.clear()
+    clock.now += 300
+    fake_client.ir[29] = 57
+    await entry.runtime_data.async_refresh()
+
+    assert fake_client.writes == [("coil", 16, False)]
+    assert entry.runtime_data.demand.active is True
+
+
+async def test_user_ending_spike_boost_wins(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    assert fake_client.writes == [("coil", 16, True)]
+
+    fake_client.coil[16] = False
+    fake_client.writes.clear()
+    for _ in range(3):
+        clock.now += 30
+        await entry.runtime_data.async_refresh()
+
+    assert entry.runtime_data.demand.decision.boost is True
+    assert ("coil", 16, True) not in fake_client.writes
+    assert entry.runtime_data.demand.active is True
+
+
+async def test_change_on_the_unit_ends_demand_mode(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    fake_client.hr[132] = 0
+    entry = await _active(hass, setup_integration, fake_client)
+    assert fake_client.hr[132] == 1
+
+    fake_client.hr[132] = 2
+    await entry.runtime_data.async_refresh()
+
+    assert entry.runtime_data.demand.active is False
+    assert fake_client.writes == []
+
+
+async def test_auto_work_mode_ends_demand_mode(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+
+    fake_client.coil[25] = True
+    await entry.runtime_data.async_refresh()
+
+    assert entry.runtime_data.demand.active is False
+    assert fake_client.writes == []
+
+
+async def test_manual_speed_ends_demand_mode(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    coordinator = entry.runtime_data
+
+    await coordinator.async_set_fan_speed("snooze")
+    assert coordinator.demand.active is True
+
+    await coordinator.async_set_fan_speed("high")
+    assert coordinator.demand.active is False
+
+
+async def test_auto_command_ends_demand_mode(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+
+    await entry.runtime_data.async_set_work_mode_auto(False)
+
+    assert entry.runtime_data.demand.active is False
+
+
+async def test_state_survives_reload(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    await entry.runtime_data.demand.async_set_set_point("co2_medium", 750)
+    # Changed while unloaded: no expected value exists yet after a load.
+    fake_client.hr[132] = 2
+
+    with patch(
+        "custom_components.sabik.modbus.create_client", return_value=fake_client
+    ):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+
+    demand = entry.runtime_data.demand
+    assert demand.active is True
+    assert demand.set_points.co2_medium == 750
+    assert fake_client.hr[132] == 1
+    assert ("hr", 132, 1) in fake_client.writes
+
+
+async def test_remove_entry_deletes_store(
+    hass: HomeAssistant, setup_integration, fake_client, hass_storage, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    assert hass_storage[_key(entry)]["data"]["active"] is True
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert _key(entry) not in hass_storage
+
+
+async def test_threshold_order_rejected(
+    hass: HomeAssistant, setup_integration, fake_client, hass_storage, clock
+) -> None:
+    entry = await setup_integration()
+    demand = entry.runtime_data.demand
+
+    with pytest.raises(ServiceValidationError) as err:
+        await demand.async_set_set_point("co2_medium", 1000)
+
+    assert err.value.translation_key == "threshold_order"
+    assert demand.set_points == SetPoints()
+    assert _key(entry) not in hass_storage
+
+    await demand.async_set_set_point("humidity_high", 75)
+    assert demand.set_points.humidity_high == 75
+    assert hass_storage[_key(entry)]["data"]["set_points"]["humidity_high"] == 75
+
+
+async def test_outdoor_readings_unusable_while_snoozed_and_settling(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    fake_client.coil[17] = True
+    entry = await setup_integration()
+    demand = entry.runtime_data.demand
+    assert demand.absolute_humidity_outdoor is None
+    assert demand.decision.drying_possible is None
+    assert demand.absolute_humidity_indoor is not None
+
+    fake_client.coil[17] = False
+    clock.now += SETTLE_SECONDS - 1
+    await entry.runtime_data.async_refresh()
+    assert demand.absolute_humidity_outdoor is None
+    assert demand.decision.drying_possible is None
+
+    clock.now += 1
+    await entry.runtime_data.async_refresh()
+    assert demand.absolute_humidity_outdoor == pytest.approx(6.3, abs=0.1)
+    assert demand.decision.drying_possible is True
+
+
+async def test_outdoor_fault_bit_blocks_drying(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    fake_client.di[8] = True
+    entry = await setup_integration()
+
+    assert entry.runtime_data.demand.decision.drying_possible is None
+    assert entry.runtime_data.demand.absolute_humidity_outdoor is None
+
+
+def _paired_device(hass: HomeAssistant, temperature_unit: str = "°C") -> str:
+    """A device with a humidity and a temperature sensor; returns the humidity id."""
+    other = MockConfigEntry(domain="test")
+    other.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={("test", "bathroom")}
+    )
+    registry = er.async_get(hass)
+    humidity = registry.async_get_or_create(
+        "sensor", "test", "hum", device_id=device.id, original_device_class="humidity"
+    )
+    temperature = registry.async_get_or_create(
+        "sensor",
+        "test",
+        "temp",
+        device_id=device.id,
+        original_device_class="temperature",
+    )
+    hass.states.async_set(humidity.entity_id, "60", {"unit_of_measurement": "%"})
+    hass.states.async_set(
+        temperature.entity_id,
+        "18" if temperature_unit == "°C" else "71.6",
+        {"unit_of_measurement": temperature_unit},
+    )
+    return humidity.entity_id
+
+
+def _source(spy, key: str):
+    inputs = spy.call_args.args[0]
+    return next(s for s in inputs.humidity if s.key == key)
+
+
+async def test_temperature_paired_from_same_device(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    humidity = _paired_device(hass)
+    with patch("custom_components.sabik.controller.decide", wraps=decide) as spy:
+        await setup_integration({CONF_HUMIDITY_SENSORS: [humidity]})
+
+    inputs = spy.call_args.args[0]
+    assert inputs.humidity[0].key == EXTRACT
+    assert inputs.humidity[0].temperature == 21.5
+    source = _source(spy, humidity)
+    assert source.humidity == 60
+    assert source.temperature == 18
+
+
+async def test_unpaired_humidity_sensor_uses_extract_temperature(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    hass.states.async_set("sensor.loose_rh", "65")
+    with patch("custom_components.sabik.controller.decide", wraps=decide) as spy:
+        await setup_integration({CONF_HUMIDITY_SENSORS: ["sensor.loose_rh"]})
+
+    assert _source(spy, "sensor.loose_rh").temperature == 21.5
+
+
+async def test_extract_fault_hides_extract_readings(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    fake_client.di[6] = True
+    with patch("custom_components.sabik.controller.decide", wraps=decide) as spy:
+        entry = await setup_integration()
+
+    source = _source(spy, EXTRACT)
+    assert source.humidity is None
+    assert source.temperature is None
+    assert entry.runtime_data.demand.absolute_humidity_indoor is None
+
+
+async def test_bad_sensor_states_count_as_missing(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    coordinator = entry.runtime_data
+
+    for state in ("unavailable", "unknown", "", "abc", "nan"):
+        hass.states.async_set(CO2, state)
+        with patch("custom_components.sabik.controller.decide", wraps=decide) as spy:
+            await coordinator.async_refresh()
+        assert coordinator.last_update_success is True
+        assert spy.call_args.args[0].co2 == {CO2: None}
+
+
+async def test_missing_sensor_entity_counts_as_missing(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    with patch("custom_components.sabik.controller.decide", wraps=decide) as spy:
+        entry = await setup_integration(
+            {CONF_CO2_SENSORS: ["sensor.gone"], CONF_HUMIDITY_SENSORS: ["sensor.gone_rh"]}
+        )
+
+    assert entry.runtime_data.last_update_success is True
+    inputs = spy.call_args.args[0]
+    assert inputs.co2 == {"sensor.gone": None}
+    assert _source(spy, "sensor.gone_rh").humidity is None
+
+
+async def test_write_failure_is_retried_and_is_not_an_override(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    coordinator = entry.runtime_data
+
+    fake_client.fail_writes = True
+    hass.states.async_set(CO2, "1050")
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success is True
+    assert coordinator.demand.active is True
+    assert fake_client.writes == []
+
+    fake_client.fail_writes = False
+    await coordinator.async_refresh()
+    assert fake_client.writes == [("hr", 132, 2)]
+    assert coordinator.demand.active is True
+
+
+async def _load(hass: HomeAssistant, hass_storage, fake_client, data) -> DemandController:
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    hass_storage[_key(entry)] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": _key(entry),
+        "data": data,
+    }
+    controller = DemandController(hass, entry, fake_client)
+    await controller.async_load()
+    return controller
+
+
+async def test_partial_or_invalid_store_loads_with_defaults(
+    hass: HomeAssistant, hass_storage, fake_client
+) -> None:
+    partial = await _load(hass, hass_storage, fake_client, {"active": True})
+    assert partial.active is True
+    assert partial.set_points == SetPoints()
+
+    inverted = await _load(
+        hass,
+        hass_storage,
+        fake_client,
+        {"active": False, "set_points": {"co2_medium": 1200, "co2_high": 1000}},
+    )
+    assert inverted.active is False
+    assert inverted.set_points == SetPoints()
+
+    junk = await _load(
+        hass, hass_storage, fake_client, {"set_points": {"co2_medium": "x", "bogus": 1}}
+    )
+    assert junk.set_points == SetPoints()
+
+
+async def test_fahrenheit_temperature_is_converted(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    humidity = _paired_device(hass, "°F")
+    with patch("custom_components.sabik.controller.decide", wraps=decide) as spy:
+        await setup_integration({CONF_HUMIDITY_SENSORS: [humidity]})
+
+    assert _source(spy, humidity).temperature == pytest.approx(22.0)

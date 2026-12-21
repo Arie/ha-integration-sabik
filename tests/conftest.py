@@ -1,6 +1,7 @@
 """Shared test fixtures."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -35,10 +36,10 @@ def fake_client() -> FakeSabikClient:
 @pytest.fixture
 def setup_integration(
     hass: HomeAssistant, fake_client: FakeSabikClient
-) -> Callable[[], Awaitable[MockConfigEntry]]:
+) -> Callable[..., Awaitable[MockConfigEntry]]:
     """Return a coroutine that sets up the entry; adjust fake_client first."""
 
-    async def _setup() -> MockConfigEntry:
+    async def _setup(options: Mapping[str, Any] | None = None) -> MockConfigEntry:
         entry = MockConfigEntry(
             domain=DOMAIN,
             title="Sabik",
@@ -52,6 +53,8 @@ def setup_integration(
             },
         )
         entry.add_to_hass(hass)
+        if options is not None:
+            hass.config_entries.async_update_entry(entry, options=dict(options))
         with patch(
             "custom_components.sabik.modbus.create_client", return_value=fake_client
         ):

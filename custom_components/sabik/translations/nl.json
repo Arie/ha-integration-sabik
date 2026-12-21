@@ -293,6 +293,9 @@
     },
     "summer_outdoor_too_low": {
       "message": "Buitentemperatuur {value} °C is lager dan het minimum voor zomerstand van {minimum} °C"
+    },
+    "threshold_order": {
+      "message": "De drempel voor medium moet lager zijn dan die voor hoog."
     }
   },
   "issues": {

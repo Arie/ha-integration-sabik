@@ -28,6 +28,7 @@ from .const import (
     DEFAULT_SLAVE,
     DOMAIN,
 )
+from .controller import DemandController
 from .modbus import ConnectionSettings, SabikClient, SabikModbusError
 from .registers import (
     COIL_BOOST,
@@ -80,12 +81,16 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
             ),
         )
         self.client = client
+        self.demand = DemandController(hass, entry, client)
 
     async def _async_update_data(self) -> SabikData:
         try:
-            return decode(await self.client.async_read(READ_PLAN))
+            data = decode(await self.client.async_read(READ_PLAN))
+            if await self.demand.async_apply(data):
+                data = decode(await self.client.async_read(READ_PLAN))
         except SabikModbusError as err:
             raise UpdateFailed(str(err)) from err
+        return data
 
     async def _command(self, write: Callable[[], Awaitable[None]]) -> None:
         """Run writes, then refresh so the new state shows immediately."""
@@ -114,6 +119,9 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
     async def async_set_fan_speed(
         self, speed: Literal["low", "medium", "high", "auto", "snooze"]
     ) -> None:
+        if speed != "snooze":
+            self.demand.deactivate()
+
         async def write() -> None:
             # Order mirrors the bridge so the unit sees the same sequence.
             if speed != "snooze":
@@ -138,6 +146,8 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
         await self._command(write)
 
     async def async_set_work_mode_auto(self, on: bool) -> None:
+        self.demand.deactivate()
+
         async def write() -> None:
             # Like the bridge's mode command: either work mode means running, not snoozed.
             await self.client.async_write_coil(COIL_SNOOZE, False)
@@ -173,6 +183,9 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
                 self.data.min_outdoor_temperature_for_bypass,
             )
         await self.async_write_coil(COIL_SUMMER_MODE, on)
+
+    async def async_set_demand_mode(self) -> None:
+        await self._command(self.demand.async_activate)
 
     async def async_write_coil(self, address: int, value: bool) -> None:
         await self._command(lambda: self.client.async_write_coil(address, value))

@@ -293,6 +293,9 @@
     },
     "summer_outdoor_too_low": {
       "message": "Outdoor temperature {value} °C is below the summer mode minimum of {minimum} °C"
+    },
+    "threshold_order": {
+      "message": "The medium threshold must be lower than the high threshold."
     }
   },
   "issues": {

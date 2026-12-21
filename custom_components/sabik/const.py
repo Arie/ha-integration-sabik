@@ -10,6 +10,8 @@ CONF_BAUDRATE = "baudrate"
 CONF_PARITY = "parity"  # "E" | "O" | "N"
 CONF_SLAVE = "slave"
 CONF_SCAN_INTERVAL = "scan_interval"
+CONF_CO2_SENSORS = "co2_sensors"  # entry.options, list of entity ids
+CONF_HUMIDITY_SENSORS = "humidity_sensors"  # entry.options, list of entity ids
 
 DEFAULT_BAUDRATE = 19200
 DEFAULT_PARITY = "E"

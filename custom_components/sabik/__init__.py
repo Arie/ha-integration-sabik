@@ -20,6 +20,7 @@ from homeassistant.setup import EventComponentLoaded
 
 from . import modbus
 from .const import DOMAIN, PLATFORMS
+from .controller import demand_store
 from .coordinator import SabikConfigEntry, SabikCoordinator, settings_from_entry
 from .entity import device_info
 from .frontend import async_register_card
@@ -45,6 +46,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SabikConfigEntry) -> boo
     client = modbus.create_client(settings_from_entry(entry.data))
     coordinator = SabikCoordinator(hass, entry, client)
     try:
+        await coordinator.demand.async_load()
         await coordinator.async_config_entry_first_refresh()
         entry.runtime_data = coordinator
 
@@ -106,6 +108,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SabikConfigEntry) -> bo
 
 async def async_remove_entry(hass: HomeAssistant, entry: SabikConfigEntry) -> None:
     async_stop_monitor(hass, entry.entry_id)
+    await demand_store(hass, entry.entry_id).async_remove()
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_ID)
     if issue is not None and (issue.data or {}).get("entry_id") == entry.entry_id:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_ID)

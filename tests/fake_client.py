@@ -33,9 +33,15 @@ class FakeSabikClient:
         self.writes: list[tuple[str, int, Any]] = []
         self.closed = False
         self.fail = False
+        self.fail_writes = False
 
     def _check(self) -> None:
         if self.fail:
+            raise SabikModbusError("No response from the unit")
+
+    def _check_write(self) -> None:
+        self._check()
+        if self.fail_writes:
             raise SabikModbusError("No response from the unit")
 
     async def async_read(self, plan: Iterable[ReadBlock]) -> RawRegisters:
@@ -50,17 +56,17 @@ class FakeSabikClient:
         return raw
 
     async def async_write_coil(self, address: int, value: bool) -> None:
-        self._check()
+        self._check_write()
         self.coil[address] = value
         self.writes.append(("coil", address, value))
 
     async def async_write_register(self, address: int, value: int) -> None:
-        self._check()
+        self._check_write()
         self.hr[address] = value
         self.writes.append(("hr", address, value))
 
     async def async_write_registers(self, address: int, values: list[int]) -> None:
-        self._check()
+        self._check_write()
         for offset, value in enumerate(values):
             self.hr[address + offset] = value
             self.writes.append(("hr", address + offset, value))
