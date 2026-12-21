@@ -201,3 +201,17 @@ async def test_pymodbus_logs_when_debugging(socket_enabled, caplog, pymodbus_lev
     await _read_unreachable()
 
     assert _pymodbus_records(caplog)
+
+
+async def test_closed_client_does_not_reconnect(client):
+    await client.async_read(READ_PLAN)
+    await client.async_close()
+
+    with patch.object(client, "_build") as build:
+        with pytest.raises(SabikModbusError):
+            await client.async_write_register(132, 2)
+        with pytest.raises(SabikModbusError):
+            await client.async_read(READ_PLAN)
+
+    build.assert_not_called()
+    assert client._client is None

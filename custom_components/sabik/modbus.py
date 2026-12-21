@@ -60,6 +60,7 @@ class SabikClient:
     def __init__(self, settings: ConnectionSettings) -> None:
         self._settings = settings
         self._client: Any = None
+        self._closed = False
         self._lock = asyncio.Lock()
 
     def _build(self) -> Any:
@@ -95,6 +96,10 @@ class SabikClient:
                 pass
 
     async def _ensure(self) -> Any:
+        if self._closed:
+            # A refresh still running at unload must not reconnect: on ser2net
+            # that connection would lock out the reloaded entry.
+            raise SabikModbusError("The connection to the unit is closed")
         if self._client is None:
             self._client = self._build()
         if not self._client.connected and not await self._client.connect():
@@ -160,6 +165,7 @@ class SabikClient:
             await self._call("write_registers", address, values)
 
     async def async_close(self) -> None:
+        self._closed = True
         async with self._lock:
             self._drop()
 
