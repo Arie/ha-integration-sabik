@@ -19,10 +19,11 @@ Requires Home Assistant **2026.10.4** or newer.
 2. [Install](#install)
 3. [Configure](#configure)
 4. [Entities](#entities)
-5. [The Sabik card](#the-sabik-card)
-6. [Migrating from the MQTT bridge](#migrating-from-the-mqtt-bridge)
-7. [Troubleshooting](#troubleshooting)
-8. [Known limitations](#known-limitations)
+5. [Demand mode](#demand-mode)
+6. [The Sabik card](#the-sabik-card)
+7. [Migrating from the MQTT bridge](#migrating-from-the-mqtt-bridge)
+8. [Troubleshooting](#troubleshooting)
+9. [Known limitations](#known-limitations)
 
 ## Hardware
 
@@ -106,13 +107,13 @@ All entities belong to one device, **Sabik**.
 
 | Entity | What it does |
 |---|---|
-| `fan.sabik` | On/off plus presets low, medium, high, auto and snooze. Off means snooze: the unit can't be switched off fully over Modbus. Use this for voice assistants and simple automations. |
+| `fan.sabik` | On/off plus presets low, medium, high, auto, snooze and demand. Off means snooze: the unit can't be switched off fully over Modbus. Use this for voice assistants and simple automations. |
 
 **Controls**
 
 | Entity | What it does |
 |---|---|
-| `select.sabik_fan_speed` | Low, medium, high or auto. Choosing a speed also leaves snooze. |
+| `select.sabik_fan_speed` | Low, medium, high, auto or demand. Choosing a speed also leaves snooze. |
 | `switch.sabik_boost` | Boost on/off (leaves snooze first). |
 | `switch.sabik_snooze` | Snooze on/off. Turning snooze off resumes the previous mode. |
 | `switch.sabik_manual_bypass` | Opens the bypass. Refused with a clear message when the temperatures don't allow it (outdoor and extract below their minimums, or the difference too small). |
@@ -123,6 +124,9 @@ All entities belong to one device, **Sabik**.
 | `number.sabik_min_extract_temperature_for_bypass` | 21.0–30.0 °C |
 | `number.sabik_min_temperature_difference_for_bypass` | 3.0–6.0 °C |
 | `number.sabik_manual_bypass_timer` | 1–8 h |
+| `number.sabik_co2_medium_threshold`, `number.sabik_co2_high_threshold` | Demand mode set points, 400–2000 ppm. See [Demand mode](#demand-mode). |
+| `number.sabik_humidity_medium_threshold`, `number.sabik_humidity_high_threshold` | Demand mode set points, 40–95 %. |
+| `number.sabik_humidity_spike_rise` | Demand mode set point, 0–20 points. 0 turns the spike boost off. |
 | `button.sabik_reset_filter_alarm` | Resets the filter alarm. |
 | `button.sabik_sync_clock` | Sets the unit's clock to Home Assistant's local time. |
 
@@ -132,17 +136,78 @@ All entities belong to one device, **Sabik**.
 - Relative humidity per air stream (`sensor.sabik_rh_extract_air`, `_exhaust_air`, `_outdoor_air`, `_supply_air`).
 - Motors: RPM and control voltage, extract and supply (`sensor.sabik_rpm_*_motor`, `sensor.sabik_voltage_*_motor`, 0–10 V).
 - State: bypass valve position, current work mode, defrost status, selected air volume, and the three bypass thresholds.
+- Demand mode: `sensor.sabik_demand_reason` (why the fan runs at its level), and `sensor.sabik_absolute_humidity_indoor` and `sensor.sabik_absolute_humidity_outdoor` (g/m³).
 - Diagnostic, disabled by default: communication error, unit clock.
 
 **Binary sensors**
 
 - Filter alarm, extract fan alarm, supply fan alarm, summer mode, boost status.
 - Automatic bypass (the unit opened the bypass itself) and boost contact (a wired boost switch is closed).
+- Drying possible (`binary_sensor.sabik_drying_possible`): on when the outdoor air is dry enough for demand mode to count humidity. Unavailable while that can't be worked out.
 - Diagnostic, disabled by default: active alarms, and a fault sensor per temperature sensor.
 
 When the unit can't be reached, all entities become unavailable. The integration keeps retrying and recovers by itself.
 
 Entity IDs are English on every Home Assistant language; friendly names follow your language (English and Dutch are included).
+
+## Demand mode
+
+In demand mode the integration picks the fan speed for you, based on the CO2 and humidity in your home. Pick **Demand** on the fan speed select (`select.sabik_fan_speed`), in the fan presets of `fan.sabik`, or on the card's fan menu.
+
+It chooses low, medium or high. It never goes below low and it never snoozes. The unit's own automatic mode is not used while demand mode runs.
+
+### Choose your sensors
+
+Go to **Settings → Devices & services → Sabik → Configure** and pick:
+
+- **CO2 sensors:** one or more. The highest reading counts.
+- **Extra humidity sensors:** one or more, for example a bathroom. The unit's own extract humidity always counts, so only add sensors for other rooms.
+
+An extra humidity sensor is paired with the temperature sensor on its own device. If it has none, the extract air temperature is used.
+
+CO2 and humidity each ask for a speed. The higher one wins.
+
+### Set points
+
+These are number entities on the Sabik device. The defaults are:
+
+| Entity | Default | Meaning |
+|---|---|---|
+| `number.sabik_co2_medium_threshold` | 800 ppm | Medium speed from here |
+| `number.sabik_co2_high_threshold` | 1000 ppm | High speed from here |
+| `number.sabik_humidity_medium_threshold` | 70 % | Medium speed from here |
+| `number.sabik_humidity_high_threshold` | 80 % | High speed from here |
+| `number.sabik_humidity_spike_rise` | 6 points | Rise that counts as a spike. 0 turns spike boost off. |
+
+The high threshold must be above the medium one.
+
+### Speeding up and slowing down
+
+The fan speeds up at once. It slows down only after the reading is well under the threshold (100 ppm for CO2, 5 points for humidity) and the speed has been held for at least 10 minutes. This keeps the fan from switching back and forth.
+
+If a sensor stops reporting, its last request is kept for 15 minutes. After that it no longer counts.
+
+### Humidity only counts when it helps
+
+Ventilating only dries your home when the outdoor air holds less water than the indoor air. Demand mode compares the water per cubic metre of air (the absolute humidity). Humidity counts when outdoor air holds at least 1.0 g/m³ less than the indoor air. It stops counting when the gap falls under 0.5 g/m³.
+
+For example, 30 °C at 80 % outside is about 24 g/m³. That is wetter than almost any indoor air, so ventilating harder would not dry anything. Demand mode then ignores humidity and follows CO2 only.
+
+`binary_sensor.sabik_drying_possible` shows the result for the unit's extract air. `sensor.sabik_absolute_humidity_indoor` and `sensor.sabik_absolute_humidity_outdoor` show the two values. `sensor.sabik_demand_reason` tells why the fan runs at its speed: none, CO2, humidity, CO2 and humidity, or humidity spike.
+
+### Showers: spike boost
+
+If humidity rises by 6 points or more within 10 minutes (a shower), demand mode switches boost on. Boost stops when humidity is back within 3 points of where it started, or after 30 minutes at most. Set the spike set point to 0 to turn this off. A spike only counts when drying is possible.
+
+If you switch boost off yourself during a spike, demand mode leaves it off until that spike is over.
+
+### What ends demand mode
+
+- Picking low, medium, high or auto.
+- Switching the automatic work mode on or off.
+- Changing the speed on the unit's own remote.
+
+Snooze and boost only pause it. Demand mode picks up again when you end the snooze or the boost.
 
 ## The Sabik card
 
@@ -166,7 +231,7 @@ room_temperature_entity: sensor.living_room_temperature
 room_humidity_entity: sensor.living_room_humidity
 ```
 
-The card's buttons use the integration's entities: the fan menu sets the fan speed, the icons toggle boost, snooze, bypass and summer mode. Bypass and summer mode are greyed out when the temperatures don't allow them. When the unit opened the bypass itself, the bypass tooltip says so, and a click turns on the manual bypass instead of doing nothing. Errors appear as a notification at the bottom of the screen.
+The card's buttons use the integration's entities: the fan menu sets the fan speed (including demand mode), the icons toggle boost, snooze, bypass and summer mode. Bypass and summer mode are greyed out when the temperatures don't allow them. When the unit opened the bypass itself, the bypass tooltip says so, and a click turns on the manual bypass instead of doing nothing. Errors appear as a notification at the bottom of the screen.
 
 ## Migrating from the MQTT bridge
 

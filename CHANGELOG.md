@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- Demand mode: a fifth fan speed choice that sets low, medium or high from CO2 and humidity. It is available on the fan speed select, the fan presets and the card.
+- An options dialog (Settings → Devices & services → Sabik → Configure) to pick the CO2 sensors and extra humidity sensors for demand mode.
+- Five set points for demand mode: CO2 medium and high, humidity medium and high, and the humidity spike rise.
+- Spike boost: demand mode switches boost on during a humidity spike, such as a shower.
+- Sensors for demand mode: the reason for the current speed, indoor and outdoor absolute humidity, and a drying possible binary sensor.
+- A demand mode button on the card.
+
 ## [0.1.0]
 
 First release: a native Home Assistant integration that replaces the MQTT
