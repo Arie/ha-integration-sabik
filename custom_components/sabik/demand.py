@@ -18,6 +18,9 @@ CO2_MARGIN = 100.0  # ppm under a threshold before a vote drops
 HUMIDITY_MARGIN = 5.0  # points under a threshold before a vote drops
 HOLD_SECONDS = 600  # combined level held this long before stepping down
 GRACE_SECONDS = 900  # a missing reading keeps its vote this long
+SPIKE_WINDOW = 600  # a spike is a rise within this many seconds
+SPIKE_RETURN = 3.0  # points above the baseline at which a spike is over
+SPIKE_MAX_SECONDS = 1800  # a spike boost never runs longer than this
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,13 @@ class Vote:
 
 
 @dataclass(frozen=True)
+class Spike:
+    key: str
+    baseline: float
+    started: float
+
+
+@dataclass(frozen=True)
 class State:
     """Carried between calls; callers treat it as opaque."""
 
@@ -61,12 +71,16 @@ class State:
     drying: Mapping[str, bool] = field(default_factory=dict)
     level: int = 0
     level_since: float | None = None
+    readings: Mapping[str, tuple[tuple[float, float], ...]] = field(
+        default_factory=dict
+    )  # key -> (time, humidity) within SPIKE_WINDOW
+    spike: Spike | None = None
 
 
 @dataclass(frozen=True)
 class Decision:
     level: str  # one of LEVELS
-    boost: bool  # always False until humidity spikes are detected
+    boost: bool  # True while a humidity spike boost should run
     reason: str  # none | co2 | humidity | co2_and_humidity | humidity_spike
     drying_possible: bool | None  # for the EXTRACT source; None when unknown
     state: State
@@ -143,6 +157,9 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
     humidity_votes: dict[str, Vote] = {}
     drying: dict[str, bool] = {}
     effective_humidity = 0
+    readings: dict[str, tuple[tuple[float, float], ...]] = {}
+    spike = state.spike
+    spike_running = spike is not None
     extract_drying: bool | None = None
     for source in inputs.humidity:
         vote = _update_vote(
@@ -162,6 +179,31 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
         if possible:
             effective_humidity = max(effective_humidity, vote.level)
 
+        history = tuple(
+            r for r in state.readings.get(source.key, ()) if now - r[0] <= SPIKE_WINDOW
+        )
+        if source.humidity is not None:
+            history += ((now, source.humidity),)
+        readings[source.key] = history
+
+        if spike is not None and spike.key == source.key and spike_running:
+            if (
+                source.humidity is None
+                or source.humidity <= spike.baseline + SPIKE_RETURN
+                or now - spike.started >= SPIKE_MAX_SECONDS
+            ):
+                spike = None
+        elif (
+            not spike_running
+            and spike is None
+            and set_points.spike_rise > 0
+            and possible
+            and source.humidity is not None
+        ):
+            low = min(h for _, h in history)
+            if source.humidity - low >= set_points.spike_rise:
+                spike = Spike(source.key, low, now)
+
     effective_co2 = max((v.level for v in co2_votes.values()), default=0)
     target = max(effective_co2, effective_humidity)
 
@@ -171,7 +213,13 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
     elif target < level and level_since is not None and now - level_since >= HOLD_SECONDS:
         level, level_since = target, now
 
-    if effective_co2 and effective_humidity:
+    if spike is not None and spike.key not in readings:
+        spike = None  # its source is gone
+    boost = spike is not None
+
+    if boost:
+        reason = "humidity_spike"
+    elif effective_co2 and effective_humidity:
         reason = "co2_and_humidity"
     elif effective_co2:
         reason = "co2"
@@ -182,7 +230,7 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
 
     return Decision(
         level=LEVELS[level],
-        boost=False,
+        boost=boost,
         reason=reason,
         drying_possible=extract_drying,
         state=replace(
@@ -192,5 +240,7 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
             drying=drying,
             level=level,
             level_since=level_since,
+            readings=readings,
+            spike=spike,
         ),
     )

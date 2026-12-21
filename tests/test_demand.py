@@ -66,7 +66,7 @@ def test_highest_co2_sensor_wins():
 
 def test_humidity_votes_when_drying_possible():
     low, medium, high = run(
-        [(0, inputs(rh=69)), (1, inputs(rh=70)), (2, inputs(rh=80))]
+        [(0, inputs(rh=69)), (700, inputs(rh=70)), (1400, inputs(rh=80))]
     )
     assert low.level == "low"
     assert (medium.level, medium.reason) == ("medium", "humidity")
@@ -177,3 +177,59 @@ def test_decide_does_not_mutate_state():
     assert state == State()
     with pytest.raises(AttributeError):
         state.level = 2  # type: ignore[misc]
+
+
+def rises(values, step=300, **kw):
+    return [(i * step, inputs(rh=v, **kw)) for i, v in enumerate(values)]
+
+
+def test_spike_starts_boost():
+    decisions = run(rises([55, 56, 62]))
+    assert [d.boost for d in decisions] == [False, False, True]
+    assert decisions[2].reason == "humidity_spike"
+
+
+def test_slow_rise_is_not_a_spike():
+    assert not any(d.boost for d in run(rises(range(55, 66))))
+
+
+def test_spike_needs_drying_possible():
+    decisions = run(rises([55, 56, 62], out_rh=90, out_t=20))
+    assert not any(d.boost for d in decisions)
+
+
+def test_spike_set_point_zero_disables():
+    state = State()
+    for now, rh in ((0, 50), (60, 65)):
+        decision = decide(inputs(rh=rh), SetPoints(spike_rise=0), state, now)
+        state = decision.state
+        assert decision.boost is False
+
+
+def test_boost_ends_when_humidity_returns():
+    decisions = run(
+        [(0, inputs(rh=55)), (60, inputs(rh=67)), (900, inputs(rh=59)), (960, inputs(rh=58))]
+    )
+    assert [d.boost for d in decisions] == [False, True, True, False]
+
+
+def test_boost_ends_after_thirty_minutes():
+    start = 60
+    steps = [(0, inputs(rh=55)), (start, inputs(rh=67))]
+    steps += [(start + s, inputs(rh=67)) for s in (600, 1200, 1799, 1800, 2400)]
+    decisions = run(steps)
+    assert [d.boost for d in decisions] == [False, True, True, True, True, False, False]
+
+
+def test_level_underneath_is_still_decided_during_boost():
+    decisions = run([(0, inputs(rh=55)), (60, inputs(co2=900, rh=67))])
+    assert decisions[1].boost is True
+    assert decisions[1].level == "medium"
+
+
+def test_spike_on_an_extra_source():
+    def step(rh):
+        return inputs(rh=50, extra=(HumiditySource("s", rh, 22),))
+
+    decisions = run([(0, step(55)), (60, step(65))])
+    assert [d.boost for d in decisions] == [False, True]
