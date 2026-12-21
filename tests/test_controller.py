@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryDisabler
@@ -26,6 +26,8 @@ from custom_components.sabik.controller import (
 )
 from custom_components.sabik.demand import EXTRACT, SetPoints, decide
 from custom_components.sabik.modbus import SabikModbusError
+
+from .fake_client import FakeSabikClient
 
 CO2 = "sensor.living_co2"
 CO2_OPTIONS = {CONF_CO2_SENSORS: [CO2]}
@@ -1136,16 +1138,48 @@ async def test_removing_the_entry_stops_the_demand_boost(
 ) -> None:
     entry = await _spiking(hass, setup_integration, fake_client, clock)
     fake_client.writes.clear()
+    removal = FakeSabikClient()
 
     with patch(
-        "custom_components.sabik.modbus.create_client", return_value=fake_client
+        "custom_components.sabik.modbus.create_client", return_value=removal
+    ) as create:
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+
+    create.assert_called_once()
+    assert fake_client.writes == []
+    assert removal.writes == [("coil", 16, False)]
+    assert removal.closed
+    assert _key(entry) not in hass_storage
+
+
+async def test_removal_tries_the_boost_stop_twice(
+    hass: HomeAssistant, setup_integration, fake_client, clock, caplog
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    removal = FakeSabikClient()
+    write_coil = removal.async_write_coil
+    calls = 0
+
+    async def refused_once(address: int, value: bool) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise SabikModbusError("Could not connect to the unit")
+        await write_coil(address, value)
+
+    with (
+        patch("custom_components.sabik.modbus.create_client", return_value=removal),
+        patch.object(removal, "async_write_coil", refused_once),
+        patch("custom_components.sabik.sleep", AsyncMock()) as sleep,
     ):
         await hass.config_entries.async_remove(entry.entry_id)
         await hass.async_block_till_done()
 
-    assert fake_client.writes == [("coil", 16, False)]
-    assert fake_client.closed
-    assert _key(entry) not in hass_storage
+    sleep.assert_awaited_once()
+    assert removal.writes == [("coil", 16, False)]
+    assert removal.closed
+    assert "Could not stop the demand boost" not in caplog.text
 
 
 async def test_removing_the_entry_leaves_a_boost_that_is_not_ours(
@@ -1176,6 +1210,13 @@ async def test_disabling_the_entry_stops_the_demand_boost(
 
     assert fake_client.writes == [("coil", 16, False)]
     assert fake_client.closed
+
+    # Started on the panel while disabled: not ours, so removal leaves it on.
+    fake_client.coil[16] = True
+    with patch("custom_components.sabik.modbus.create_client") as create:
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+    create.assert_not_called()
 
 
 async def test_plain_unload_leaves_the_demand_boost_to_the_next_controller(

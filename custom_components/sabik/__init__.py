@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from asyncio import sleep
 import logging
 
 from homeassistant.config_entries import (
@@ -34,6 +35,8 @@ from .migration import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+REMOVE_RETRY_SECONDS = 1  # ser2net may still hold the old entry's socket
 
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -97,7 +100,11 @@ async def _async_stop_demand_boost(entry: SabikConfigEntry) -> None:
     # The entry is gone with its controller, and the unit never ends a boost itself.
     client = modbus.create_client(settings_from_entry(entry.data))
     try:
-        await client.async_write_coil(COIL_BOOST, False)
+        try:
+            await client.async_write_coil(COIL_BOOST, False)
+        except SabikModbusError:
+            await sleep(REMOVE_RETRY_SECONDS)
+            await client.async_write_coil(COIL_BOOST, False)
     except SabikModbusError as err:
         _LOGGER.warning("Could not stop the demand boost: %s", err)
     finally:
