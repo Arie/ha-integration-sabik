@@ -86,10 +86,14 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
     async def _async_update_data(self) -> SabikData:
         try:
             data = decode(await self.client.async_read(READ_PLAN))
-            if await self._async_apply_demand(data):
-                data = decode(await self.client.async_read(READ_PLAN))
         except SabikModbusError as err:
             raise UpdateFailed(str(err)) from err
+        if await self._async_apply_demand(data):
+            try:
+                data = decode(await self.client.async_read(READ_PLAN))
+            except SabikModbusError as err:
+                # The first read is a few seconds old at most; better than no data.
+                _LOGGER.debug("Could not read back after a demand write: %s", err)
         return data
 
     async def _async_apply_demand(self, data: SabikData) -> bool:

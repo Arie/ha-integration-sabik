@@ -954,3 +954,27 @@ async def test_failed_user_boost_off_keeps_the_stop_retry(
 
     await coordinator.async_refresh()
     assert fake_client.writes == [("coil", 16, False)]
+
+
+async def test_failed_read_back_keeps_the_first_read(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    coordinator = entry.runtime_data
+    read = fake_client.async_read
+    reads = 0
+
+    async def second_read_fails(plan):
+        nonlocal reads
+        reads += 1
+        if reads == 2:
+            raise SabikModbusError("No response from the unit")
+        return await read(plan)
+
+    hass.states.async_set(CO2, "1050")
+    with patch.object(fake_client, "async_read", second_read_fails):
+        await coordinator.async_refresh()
+
+    assert fake_client.writes == [("hr", 132, 2)]
+    assert coordinator.last_update_success is True
+    assert coordinator.data.selected_air_volume == 1
