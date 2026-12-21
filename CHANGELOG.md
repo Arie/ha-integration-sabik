@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-21
 
 ### Added
 - Demand mode: a fifth fan speed choice that sets low, medium or high from CO2 and humidity. It is available on the fan speed select, the fan presets and the card.
@@ -40,4 +40,5 @@ bridge and the separate Sabik Card.
 - After migration the Home Assistant log shows "Cannot rename statistic_id ... already in use" recorder errors. This is expected and harmless: history stays on the old entity IDs.
 - If the Sabik device has an area (the migration copies the old device's area), entities added by later updates get the area in their entity ID, for example `binary_sensor.zolder_sabik_automatic_bypass`. Rename them by hand if you want them to match.
 
+[0.2.0]: https://github.com/Arie/ha-integration-sabik/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Arie/ha-integration-sabik/releases/tag/v0.1.0

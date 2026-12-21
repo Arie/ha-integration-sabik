@@ -19,7 +19,7 @@ async def test_card_registered(
 ) -> None:
     await setup_integration()
 
-    assert f"{CARD_URL}?v=0.1.0" in hass.data[DATA_EXTRA_MODULE_URL].urls
+    assert f"{CARD_URL}?v=0.2.0" in hass.data[DATA_EXTRA_MODULE_URL].urls
 
     client = await hass_client()
     resp = await client.get(CARD_URL)
@@ -35,5 +35,5 @@ async def test_registered_once_with_two_entries(
     await setup_integration()
 
     urls = [u for u in hass.data[DATA_EXTRA_MODULE_URL].urls if u.startswith(CARD_URL)]
-    assert urls == [f"{CARD_URL}?v=0.1.0"]
+    assert urls == [f"{CARD_URL}?v=0.2.0"]
     assert len(hass.config_entries.async_entries(DOMAIN)) == 2
