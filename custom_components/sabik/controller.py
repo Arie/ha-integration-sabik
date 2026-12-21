@@ -90,6 +90,7 @@ class DemandController:
         if not isinstance(stored, dict):
             return
         self.active = bool(stored.get("active", False))
+        self._started_boost = bool(stored.get("started_boost", False))
         raw = stored.get("set_points")
         if not isinstance(raw, dict):
             return
@@ -105,7 +106,28 @@ class DemandController:
         await self._store.async_remove()
 
     def _data_to_save(self) -> dict[str, Any]:
-        return {"active": self.active, "set_points": asdict(self.set_points)}
+        return {
+            "active": self.active,
+            "set_points": asdict(self.set_points),
+            "started_boost": self._started_boost,
+        }
+
+    async def _async_set_started_boost(self, value: bool) -> None:
+        if value == self._started_boost:
+            return
+        self._started_boost = value
+        # Stored, or after a restart our boost would look like the user's and never end.
+        await self._store.async_save(self._data_to_save())
+
+    async def _async_stop_boost(self) -> bool:
+        try:
+            await self._client.async_write_coil(COIL_BOOST, False)
+        except SabikModbusError as err:
+            # Ending demand mode must not fail; the flag stays so the next poll retries.
+            _LOGGER.warning("Could not stop the demand boost: %s", err)
+            return False
+        await self._async_set_started_boost(False)
+        return True
 
     async def async_activate(self) -> None:
         # Coil 25 is cleared too: otherwise the override check would see auto mode.
@@ -128,14 +150,7 @@ class DemandController:
         self.deactivate()
         if not self._started_boost:
             return False
-        try:
-            await self._client.async_write_coil(COIL_BOOST, False)
-        except SabikModbusError as err:
-            # Ending demand mode must not fail; the flag stays so a retry can stop it.
-            _LOGGER.warning("Could not stop the demand boost: %s", err)
-            return False
-        self._started_boost = False
-        return True
+        return await self._async_stop_boost()
 
     async def async_set_set_point(self, name: str, value: float) -> None:
         set_points = replace(self.set_points, **{name: value})
@@ -233,12 +248,21 @@ class DemandController:
             else absolute_humidity(inputs.outdoor_temperature, inputs.outdoor_humidity)
         )
 
-        if not self.active or data.snooze:
+        if not self.active:
+            if not self._started_boost:
+                return False
+            if not data.boost:
+                await self._async_set_started_boost(False)
+                return False
+            return await self._async_stop_boost()
+        if data.snooze:
             return False
-        if data.boost and not self._started_boost:
+        # DI 29 is also on during our own boost; only someone else's boost pauses.
+        boosting = data.boost or data.boost_contact or data.boost_active
+        if boosting and not self._started_boost:
             return False
         if self._started_boost and not data.boost:
-            self._started_boost = False
+            await self._async_set_started_boost(False)
             self._boost_ended_by_user = decision.boost
         if not decision.boost:
             self._boost_ended_by_user = False
@@ -258,11 +282,14 @@ class DemandController:
                 self._expected = None
                 await self._client.async_write_register(HR_AIR_VOLUME, level)
                 wrote = True
+            if not self.active:
+                # Ended during the write: a boost started now would have no owner.
+                return wrote
             self._expected = level
             if boost != data.boost:
                 await self._client.async_write_coil(COIL_BOOST, boost)
                 wrote = True
-                self._started_boost = boost
+                await self._async_set_started_boost(boost)
         except SabikModbusError as err:
             _LOGGER.warning("Could not apply the demand decision: %s", err)
         return wrote

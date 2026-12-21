@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -508,3 +508,102 @@ async def test_fahrenheit_temperature_is_converted(
         await setup_integration({CONF_HUMIDITY_SENSORS: [humidity]})
 
     assert _source(spy, humidity).temperature == pytest.approx(22.0)
+
+
+async def _reload(hass: HomeAssistant, entry, fake_client) -> None:
+    with patch(
+        "custom_components.sabik.modbus.create_client", return_value=fake_client
+    ):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def test_reload_during_spike_boost_still_ends_it(
+    hass: HomeAssistant, setup_integration, fake_client, hass_storage, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    assert fake_client.coil[16] is True
+    assert hass_storage[_key(entry)]["data"]["started_boost"] is True
+    fake_client.writes.clear()
+
+    clock.now += 60
+    fake_client.ir[29] = 57
+    await _reload(hass, entry, fake_client)
+
+    assert ("coil", 16, False) in fake_client.writes
+    assert entry.runtime_data.demand.active is True
+    assert hass_storage[_key(entry)]["data"]["started_boost"] is False
+
+
+async def test_failed_boost_stop_is_retried_after_demand_ends(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    coordinator = entry.runtime_data
+    fake_client.writes.clear()
+
+    fake_client.fail_writes = True
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_set_fan_speed("high")
+    assert coordinator.demand.active is False
+    assert fake_client.coil[16] is True
+
+    fake_client.fail_writes = False
+    await coordinator.async_refresh()
+    assert fake_client.writes == [("coil", 16, False)]
+
+    fake_client.writes.clear()
+    await coordinator.async_refresh()
+    assert fake_client.writes == []
+
+
+async def test_no_boost_starts_when_demand_ends_during_the_level_write(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    fake_client.ir[29] = 55
+    entry = await _active(hass, setup_integration, fake_client, co2="500")
+    demand = entry.runtime_data.demand
+    write_register = fake_client.async_write_register
+
+    async def write_then_deactivate(address: int, value: int) -> None:
+        await write_register(address, value)
+        demand.deactivate()  # a fixed speed chosen while the write was in flight
+
+    clock.now += 300
+    fake_client.ir[29] = 67
+    hass.states.async_set(CO2, "900")
+    with patch.object(fake_client, "async_write_register", write_then_deactivate):
+        await entry.runtime_data.async_refresh()
+
+    assert demand.decision.boost is True
+    assert fake_client.writes == [("hr", 132, 1)]
+    assert fake_client.coil[16] is False
+
+
+async def test_boost_contact_pauses(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+
+    fake_client.di[28] = True
+    fake_client.di[29] = True
+    hass.states.async_set(CO2, "1050")
+    await entry.runtime_data.async_refresh()
+
+    assert fake_client.writes == []
+    assert entry.runtime_data.demand.active is True
+
+
+async def test_own_boost_showing_as_active_does_not_pause(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    fake_client.di[29] = True  # the unit reports its boost as running
+    fake_client.writes.clear()
+
+    clock.now += 300
+    fake_client.ir[29] = 57
+    await entry.runtime_data.async_refresh()
+
+    assert fake_client.writes == [("coil", 16, False)]
+    assert entry.runtime_data.demand.active is True
