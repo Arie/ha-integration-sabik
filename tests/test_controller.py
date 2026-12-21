@@ -487,11 +487,6 @@ async def test_write_failure_is_retried_and_is_not_an_override(
     assert fake_client.writes == []
 
     fake_client.fail_writes = False
-    clock.now += WRITE_RETRY_SECONDS - 1
-    await coordinator.async_refresh()
-    assert fake_client.writes == []
-
-    clock.now += 1
     await coordinator.async_refresh()
     assert fake_client.writes == [("hr", 132, 2)]
     assert coordinator.demand.active is True
@@ -867,10 +862,6 @@ async def test_boost_write_that_failed_is_retried(
 
     clock.now += 30
     await entry.runtime_data.async_refresh()
-    assert fake_client.writes == []
-
-    clock.now += WRITE_RETRY_SECONDS - 30
-    await entry.runtime_data.async_refresh()
     assert fake_client.writes == [("coil", 16, True)]
     assert entry.runtime_data.demand._started_boost is True
 
@@ -1199,3 +1190,39 @@ async def test_plain_unload_leaves_the_demand_boost_to_the_next_controller(
     assert fake_client.writes == []
     assert fake_client.coil[16] is True
     assert hass_storage[_key(entry)]["data"]["started_boost"] is True
+
+
+async def test_second_write_error_in_a_row_waits_for_the_retry_window(
+    hass: HomeAssistant, setup_integration, fake_client, clock, caplog
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    coordinator = entry.runtime_data
+    write_register = fake_client.async_write_register
+    attempts = []
+
+    async def rejected(address: int, value: int) -> None:
+        attempts.append(value)
+        raise SabikModbusError("The unit returned an error")
+
+    hass.states.async_set(CO2, "1050")
+    with patch.object(fake_client, "async_write_register", rejected):
+        await coordinator.async_refresh()
+        clock.now += 30
+        await coordinator.async_refresh()
+        assert attempts == [2, 2]  # one error is retried on the next poll
+
+        for _ in range(8):
+            clock.now += 30
+            await coordinator.async_refresh()
+        assert attempts == [2, 2]
+
+        clock.now += WRITE_RETRY_SECONDS - 240
+        await coordinator.async_refresh()
+        assert attempts == [2, 2, 2]
+
+    assert len(_warnings(caplog, "HR 132")) == 1
+    with patch.object(fake_client, "async_write_register", write_register):
+        clock.now += WRITE_RETRY_SECONDS
+        await coordinator.async_refresh()
+    assert fake_client.writes == [("hr", 132, 2)]
+    assert coordinator.demand.active is True

@@ -99,6 +99,7 @@ class DemandController:
         # Per target, the last value sent while the unit showed otherwise, and when.
         self._attempts: dict[str, tuple[Any, float]] = {}
         self._failing: set[str] = set()
+        self._raises: dict[str, int] = {}  # consecutive writes that raised, per target
         self._written: dict[str, Any] = {}  # this refresh's writes, for the read-back
 
     async def async_load(self) -> None:
@@ -147,16 +148,24 @@ class DemandController:
             WRITE_RETRY_SECONDS // 60,
         )
 
+    def _raised(self, target: str, value: Any, err: SabikModbusError) -> None:
+        self._raises[target] = self._raises.get(target, 0) + 1
+        self._failed(target, value, err)
+
     def _settled(self, target: str) -> None:
         self._attempts.pop(target, None)
+        self._raises.pop(target, None)
         self._failing.discard(target)
 
     def _may_write(self, target: str, value: Any, now: float) -> bool:
         """Whether to send `value` now; records the attempt when it may."""
         last = self._attempts.get(target)
-        if last is not None and last[0] == value:
+        if last is None or last[0] != value:
+            self._raises.pop(target, None)
+        elif self._raises.get(target) != 1:
             # Sent before and still not shown. Waiting keeps a unit that ignores or
             # rejects writes from being written every poll (HR 132 may wear flash).
+            # One error is retried at once: it is mostly a lost reply on the bus.
             self._failed(target, value, "the unit did not take it")
             if now - last[1] < WRITE_RETRY_SECONDS:
                 return False
@@ -168,8 +177,9 @@ class DemandController:
             await self._client.async_write_coil(COIL_BOOST, False)
         except SabikModbusError as err:
             # Ending demand mode must not fail; still the owner, so a poll retries.
-            self._failed(BOOST, False, err)
+            self._raised(BOOST, False, err)
             return False
+        self._raises.pop(BOOST, None)
         # Ownership ends once a read shows the boost off: a write may not take.
         self._written[BOOST] = False
         return True
@@ -377,8 +387,9 @@ class DemandController:
             try:
                 await self._client.async_write_register(HR_AIR_VOLUME, level)
             except SabikModbusError as err:
-                self._failed(LEVEL, level, err)
+                self._raised(LEVEL, level, err)
                 return False
+            self._raises.pop(LEVEL, None)
             wrote = True
             self._written[LEVEL] = level
         if not self.active:
@@ -401,8 +412,9 @@ class DemandController:
         try:
             await self._client.async_write_coil(COIL_BOOST, boost)
         except SabikModbusError as err:
-            self._failed(BOOST, boost, err)
+            self._raised(BOOST, boost, err)
             return wrote
+        self._raises.pop(BOOST, None)
         self._boost_write_failed = False
         self._written[BOOST] = boost
         return True
