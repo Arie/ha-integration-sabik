@@ -201,6 +201,8 @@ If humidity rises by 6 points or more within 10 minutes (a shower), demand mode 
 
 If you switch boost off yourself during a spike, demand mode leaves it off until that spike is over.
 
+Saving the options dialog or restarting Home Assistant ends a running shower boost. For 5 minutes after that the drying check is paused, so humidity doesn't count and no new spike is seen.
+
 ### What ends demand mode
 
 - Picking low, medium, high or auto.
@@ -208,6 +210,8 @@ If you switch boost off yourself during a spike, demand mode leaves it off until
 - Changing the speed on the unit's own remote.
 
 Snooze and boost only pause it. Demand mode picks up again when you end the snooze or the boost.
+
+A boost you switch on yourself pauses demand mode until you switch it off, even though the fan speed select still shows demand.
 
 ## The Sabik card
 
