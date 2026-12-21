@@ -22,6 +22,8 @@ from . import modbus
 from .const import DOMAIN, PLATFORMS
 from .controller import demand_store
 from .coordinator import SabikConfigEntry, SabikCoordinator, settings_from_entry
+from .modbus import SabikModbusError
+from .registers import COIL_BOOST
 from .entity import device_info
 from .frontend import async_register_card
 from .migration import (
@@ -91,6 +93,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: SabikConfigEntry) -> boo
     return True
 
 
+async def _async_stop_demand_boost(entry: SabikConfigEntry) -> None:
+    # The entry is gone with its controller, and the unit never ends a boost itself.
+    client = modbus.create_client(settings_from_entry(entry.data))
+    try:
+        await client.async_write_coil(COIL_BOOST, False)
+    except SabikModbusError as err:
+        _LOGGER.warning("Could not stop the demand boost: %s", err)
+    finally:
+        await client.async_close()
+
+
 async def _async_options_updated(hass: HomeAssistant, entry: SabikConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
 
@@ -108,13 +121,22 @@ async def _async_check_migration(
 async def async_unload_entry(hass: HomeAssistant, entry: SabikConfigEntry) -> bool:
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        await entry.runtime_data.client.async_close()
+        coordinator = entry.runtime_data
+        # Disabled, nothing polls to end a demand boost. A reload or shutdown
+        # leaves it: the next controller loads the flag and ends it.
+        if entry.disabled_by is not None:
+            await coordinator.demand.async_stop_own_boost()
+        await coordinator.client.async_close()
     return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: SabikConfigEntry) -> None:
     async_stop_monitor(hass, entry.entry_id)
-    await demand_store(hass, entry.entry_id).async_remove()
+    store = demand_store(hass, entry.entry_id)
+    stored = await store.async_load()
+    if isinstance(stored, dict) and stored.get("started_boost"):
+        await _async_stop_demand_boost(entry)
+    await store.async_remove()
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_ID)
     if issue is not None and (issue.data or {}).get("entry_id") == entry.entry_id:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_ID)

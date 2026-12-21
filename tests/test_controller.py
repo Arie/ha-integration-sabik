@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from unittest.mock import patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -1137,3 +1138,64 @@ async def test_boost_whose_reply_was_lost_stays_ours_after_a_reload(
 
     assert fake_client.writes == [("coil", 16, False)]
     assert entry.runtime_data.demand.active is True
+
+
+async def test_removing_the_entry_stops_the_demand_boost(
+    hass: HomeAssistant, setup_integration, fake_client, hass_storage, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    fake_client.writes.clear()
+
+    with patch(
+        "custom_components.sabik.modbus.create_client", return_value=fake_client
+    ):
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert fake_client.writes == [("coil", 16, False)]
+    assert fake_client.closed
+    assert _key(entry) not in hass_storage
+
+
+async def test_removing_the_entry_leaves_a_boost_that_is_not_ours(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    await entry.runtime_data.async_set_boost(True)
+    fake_client.writes.clear()
+
+    with patch("custom_components.sabik.modbus.create_client") as create:
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+
+    create.assert_not_called()
+    assert fake_client.writes == []
+
+
+async def test_disabling_the_entry_stops_the_demand_boost(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    fake_client.writes.clear()
+
+    await hass.config_entries.async_set_disabled_by(
+        entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+
+    assert fake_client.writes == [("coil", 16, False)]
+    assert fake_client.closed
+
+
+async def test_plain_unload_leaves_the_demand_boost_to_the_next_controller(
+    hass: HomeAssistant, setup_integration, fake_client, hass_storage, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    fake_client.writes.clear()
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert fake_client.writes == []
+    assert fake_client.coil[16] is True
+    assert hass_storage[_key(entry)]["data"]["started_boost"] is True

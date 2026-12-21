@@ -174,6 +174,12 @@ class DemandController:
         self._written[BOOST] = False
         return True
 
+    async def async_stop_own_boost(self) -> None:
+        """Stop a boost demand mode started, best effort; the unit has no timer."""
+        # The flag stays: re-enabled, the controller still checks the boost ended.
+        if self._started_boost:
+            await self._async_stop_boost()
+
     async def async_activate(self) -> None:
         # Coil 25 is cleared too: otherwise the override check would see auto mode.
         await self._client.async_write_coil(COIL_SNOOZE, False)
