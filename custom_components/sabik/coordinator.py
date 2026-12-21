@@ -86,11 +86,19 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
     async def _async_update_data(self) -> SabikData:
         try:
             data = decode(await self.client.async_read(READ_PLAN))
-            if await self.demand.async_apply(data):
+            if await self._async_apply_demand(data):
                 data = decode(await self.client.async_read(READ_PLAN))
         except SabikModbusError as err:
             raise UpdateFailed(str(err)) from err
         return data
+
+    async def _async_apply_demand(self, data: SabikData) -> bool:
+        # A bug in demand mode must not make every entity unavailable.
+        try:
+            return await self.demand.async_apply(data)
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Demand mode failed")
+            return False
 
     async def _command(self, write: Callable[[], Awaitable[None]]) -> None:
         """Run writes, then refresh so the new state shows immediately."""

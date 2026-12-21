@@ -764,3 +764,20 @@ async def test_pairing_skips_diagnostic_and_disabled_temperatures(
         await setup_integration({CONF_HUMIDITY_SENSORS: [humidity]})
 
     assert _source(spy, humidity).temperature == 19
+
+
+async def test_demand_error_does_not_fail_the_refresh(
+    hass: HomeAssistant, setup_integration, fake_client, clock, caplog
+) -> None:
+    entry = await setup_integration()
+    coordinator = entry.runtime_data
+    fake_client.ir[29] = 61
+
+    with patch.object(
+        DemandController, "async_apply", side_effect=RuntimeError("boom")
+    ):
+        await coordinator.async_refresh()
+
+    assert coordinator.last_update_success is True
+    assert coordinator.data.rh_extract_air == 61
+    assert "boom" in caplog.text
