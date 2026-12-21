@@ -21,6 +21,7 @@ GRACE_SECONDS = 900  # a missing reading keeps its vote this long
 SPIKE_WINDOW = 600  # a spike is a rise within this many seconds
 SPIKE_RETURN = 3.0  # points above the baseline at which a spike is over
 SPIKE_MAX_SECONDS = 1800  # a spike boost never runs longer than this
+SPIKE_MISSING_SECONDS = 60  # a spike ends once its source is missing this long
 
 
 @dataclass(frozen=True)
@@ -187,11 +188,11 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
         readings[source.key] = history
 
         if spike is not None and spike.key == source.key and spike_running:
-            if (
-                source.humidity is None
-                or source.humidity <= spike.baseline + SPIKE_RETURN
-                or now - spike.started >= SPIKE_MAX_SECONDS
-            ):
+            if source.humidity is None:
+                over = not history or now - history[-1][0] >= SPIKE_MISSING_SECONDS
+            else:
+                over = source.humidity <= spike.baseline + SPIKE_RETURN
+            if over or now - spike.started >= SPIKE_MAX_SECONDS:
                 spike = None
         elif (
             not spike_running
@@ -200,8 +201,11 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
             and possible
             and source.humidity is not None
         ):
-            low = min(h for _, h in history)
-            if source.humidity - low >= set_points.spike_rise:
+            earlier = [h for t, h in history if t < now]
+            low = min(earlier, default=source.humidity)
+            # One low sample may be a glitch; a baseline needs two readings near it.
+            support = sum(1 for h in earlier if h <= low + 1)
+            if support >= 2 and source.humidity - low >= set_points.spike_rise:
                 spike = Spike(source.key, low, now)
 
     effective_co2 = max((v.level for v in co2_votes.values()), default=0)

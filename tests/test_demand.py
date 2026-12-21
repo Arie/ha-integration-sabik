@@ -206,30 +206,65 @@ def test_spike_set_point_zero_disables():
         assert decision.boost is False
 
 
+# A spike needs a baseline of two readings, so these start with two at 55.
+BASELINE = [(0, inputs(rh=55)), (30, inputs(rh=55))]
+
+
 def test_boost_ends_when_humidity_returns():
     decisions = run(
-        [(0, inputs(rh=55)), (60, inputs(rh=67)), (900, inputs(rh=59)), (960, inputs(rh=58))]
+        [*BASELINE, (60, inputs(rh=67)), (900, inputs(rh=59)), (960, inputs(rh=58))]
     )
-    assert [d.boost for d in decisions] == [False, True, True, False]
+    assert [d.boost for d in decisions] == [False, False, True, True, False]
 
 
 def test_boost_ends_after_thirty_minutes():
     start = 60
-    steps = [(0, inputs(rh=55)), (start, inputs(rh=67))]
+    steps = [*BASELINE, (start, inputs(rh=67))]
     steps += [(start + s, inputs(rh=67)) for s in (600, 1200, 1799, 1800, 2400)]
     decisions = run(steps)
-    assert [d.boost for d in decisions] == [False, True, True, True, True, False, False]
+    assert [d.boost for d in decisions] == [
+        False, False, True, True, True, True, False, False
+    ]
 
 
 def test_level_underneath_is_still_decided_during_boost():
-    decisions = run([(0, inputs(rh=55)), (60, inputs(co2=900, rh=67))])
-    assert decisions[1].boost is True
-    assert decisions[1].level == "medium"
+    decisions = run([*BASELINE, (60, inputs(co2=900, rh=67))])
+    assert decisions[2].boost is True
+    assert decisions[2].level == "medium"
 
 
 def test_spike_on_an_extra_source():
     def step(rh):
         return inputs(rh=50, extra=(HumiditySource("s", rh, 22),))
 
-    decisions = run([(0, step(55)), (60, step(65))])
-    assert [d.boost for d in decisions] == [False, True]
+    decisions = run([(0, step(55)), (30, step(55)), (60, step(65))])
+    assert [d.boost for d in decisions] == [False, False, True]
+
+
+def test_lone_low_sample_is_not_a_baseline():
+    decisions = run(rises([62, 55, 62], step=60))
+    assert not any(d.boost for d in decisions)
+
+
+def test_spike_survives_a_short_gap_in_readings():
+    decisions = run(
+        [*BASELINE, (60, inputs(rh=67)), (90, inputs(rh=None)), (119, inputs(rh=None))]
+    )
+    assert [d.boost for d in decisions] == [False, False, True, True, True]
+
+
+def test_spike_ends_when_readings_stay_missing():
+    decisions = run(
+        [*BASELINE, (60, inputs(rh=67)), (90, inputs(rh=None)), (120, inputs(rh=None))]
+    )
+    assert [d.boost for d in decisions] == [False, False, True, True, False]
+
+
+def test_spike_ends_when_its_source_is_removed():
+    def step(rh, extra=True):
+        return inputs(rh=50, extra=(HumiditySource("s", rh, 22),) if extra else ())
+
+    decisions = run(
+        [(0, step(55)), (30, step(55)), (60, step(65)), (90, step(None, extra=False))]
+    )
+    assert [d.boost for d in decisions] == [False, False, True, False]
