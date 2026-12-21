@@ -20,6 +20,7 @@ from custom_components.sabik.const import (
 )
 from custom_components.sabik.controller import SETTLE_SECONDS, DemandController
 from custom_components.sabik.demand import EXTRACT, SetPoints, decide
+from custom_components.sabik.modbus import SabikModbusError
 
 CO2 = "sensor.living_co2"
 CO2_OPTIONS = {CONF_CO2_SENSORS: [CO2]}
@@ -781,3 +782,138 @@ async def test_demand_error_does_not_fail_the_refresh(
     assert coordinator.last_update_success is True
     assert coordinator.data.rh_extract_air == 61
     assert "boom" in caplog.text
+
+
+async def _spike_with_coil_write(hass, setup_integration, fake_client, clock, write):
+    """Like _spiking, but the boost-on write goes through `write`."""
+    fake_client.ir[29] = 55
+    entry = await setup_integration()
+    await entry.runtime_data.async_set_demand_mode()
+    fake_client.writes.clear()
+
+    clock.now += 300
+    fake_client.ir[29] = 67
+    with patch.object(fake_client, "async_write_coil", write):
+        await entry.runtime_data.async_refresh()
+    return entry
+
+
+async def test_boost_whose_reply_was_lost_is_adopted(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    write_coil = fake_client.async_write_coil
+
+    async def lands_then_raises(address: int, value: bool) -> None:
+        await write_coil(address, value)
+        raise SabikModbusError("No response from the unit")
+
+    entry = await _spike_with_coil_write(
+        hass, setup_integration, fake_client, clock, lands_then_raises
+    )
+    assert fake_client.coil[16] is True
+    fake_client.writes.clear()
+
+    clock.now += 30
+    await entry.runtime_data.async_refresh()
+    assert fake_client.writes == []
+
+    clock.now += 300
+    fake_client.ir[29] = 57
+    await entry.runtime_data.async_refresh()
+    assert fake_client.writes == [("coil", 16, False)]
+    assert entry.runtime_data.demand.active is True
+
+
+async def test_boost_write_that_failed_is_retried(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    async def fails(address: int, value: bool) -> None:
+        raise SabikModbusError("No response from the unit")
+
+    entry = await _spike_with_coil_write(
+        hass, setup_integration, fake_client, clock, fails
+    )
+    assert fake_client.coil[16] is False
+
+    clock.now += 30
+    await entry.runtime_data.async_refresh()
+    assert fake_client.writes == [("coil", 16, True)]
+
+
+async def test_no_level_write_when_demand_ends_while_saving(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    fake_client.ir[29] = 55
+    entry = await _active(hass, setup_integration, fake_client, co2="500")
+    demand = entry.runtime_data.demand
+    clock.now += 300
+    fake_client.ir[29] = 67
+    await entry.runtime_data.async_refresh()
+    assert fake_client.coil[16] is True
+
+    # The user ends the boost on the unit and picks a fixed speed while the
+    # controller saves that it no longer owns a boost.
+    fake_client.coil[16] = False
+    hass.states.async_set(CO2, "900")
+    fake_client.writes.clear()
+    save = demand._store.async_save
+
+    async def save_then_deactivate(data) -> None:
+        await save(data)
+        demand.deactivate()
+
+    with patch.object(demand._store, "async_save", save_then_deactivate):
+        await entry.runtime_data.async_refresh()
+
+    assert fake_client.writes == []
+
+
+async def test_user_boost_after_failed_stop_is_left_alone(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    coordinator = entry.runtime_data
+    fake_client.fail_writes = True
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_set_fan_speed("high")
+    fake_client.fail_writes = False
+
+    await coordinator.async_set_boost(True)
+    fake_client.writes.clear()
+    await coordinator.async_refresh()
+
+    assert fake_client.writes == []
+    assert fake_client.coil[16] is True
+
+
+async def test_user_switching_boost_on_takes_over_the_demand_boost(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    coordinator = entry.runtime_data
+
+    await coordinator.async_set_boost(True)
+    fake_client.writes.clear()
+    clock.now += 300
+    fake_client.ir[29] = 57
+    await coordinator.async_refresh()
+
+    assert fake_client.writes == []
+    assert fake_client.coil[16] is True
+    assert coordinator.demand.active is True
+
+
+async def test_user_switching_boost_off_keeps_it_off_for_the_spike(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    coordinator = entry.runtime_data
+
+    await coordinator.async_set_boost(False)
+    fake_client.writes.clear()
+    for _ in range(3):
+        clock.now += 30
+        await coordinator.async_refresh()
+
+    assert coordinator.demand.decision.boost is True
+    assert ("coil", 16, True) not in fake_client.writes

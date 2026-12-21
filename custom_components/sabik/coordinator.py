@@ -146,6 +146,8 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
         await self._command(write)
 
     async def async_set_boost(self, on: bool) -> None:
+        await self.demand.async_release_boost(on)
+
         async def write() -> None:
             if on:
                 await self.client.async_write_coil(COIL_SNOOZE, False)

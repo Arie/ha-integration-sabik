@@ -88,6 +88,8 @@ class DemandController:
         # HR 132 as last written or confirmed; None means "not known yet".
         self._expected: int | None = None
         self._started_boost = False
+        # A boost-on write that raised may still have landed; settled on the next read.
+        self._boost_pending = False
         self._boost_ended_by_user = False
 
     async def async_load(self) -> None:
@@ -156,6 +158,13 @@ class DemandController:
         if not self._started_boost:
             return False
         return await self._async_stop_boost()
+
+    async def async_release_boost(self, on: bool) -> None:
+        """The user set boost: it is theirs now, whoever started it."""
+        if self._started_boost and not on:
+            self._boost_ended_by_user = True
+        self._boost_pending = False
+        await self._async_set_started_boost(False)
 
     async def async_set_set_point(self, name: str, value: float) -> None:
         set_points = replace(self.set_points, **{name: value})
@@ -263,6 +272,10 @@ class DemandController:
             else absolute_humidity(inputs.outdoor_temperature, inputs.outdoor_humidity)
         )
 
+        if self._boost_pending:
+            self._boost_pending = False
+            if data.boost:
+                await self._async_set_started_boost(True)
         if not self.active:
             if not self._started_boost:
                 return False
@@ -291,6 +304,9 @@ class DemandController:
         level = FAN_SPEED_VALUES[decision.level]
         boost = decision.boost and not self._boost_ended_by_user
         wrote = False
+        if not self.active:
+            # Ended while a save above was awaited; the user's choice stands.
+            return False
         try:
             if level != data.selected_air_volume:
                 # Unknown until the write is confirmed: a lost reply may still have landed.
@@ -302,7 +318,9 @@ class DemandController:
                 return wrote
             self._expected = level
             if boost != data.boost:
+                self._boost_pending = boost
                 await self._client.async_write_coil(COIL_BOOST, boost)
+                self._boost_pending = False
                 wrote = True
                 await self._async_set_started_boost(boost)
         except SabikModbusError as err:
