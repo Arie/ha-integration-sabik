@@ -27,7 +27,7 @@ test("card waits for ha-panel-lovelace before defining", async () => {
   assert.equal(window.customCards.length, 1, "picker entry registered up front");
 
   class FakeLit {}
-  FakeLit.prototype.html = (strings) => strings;
+  FakeLit.prototype.html = (strings, ...values) => ({ strings, values });
   FakeLit.prototype.css = (strings) => strings;
   class FakePanel extends FakeLit {}
   defined.set("ha-panel-lovelace", FakePanel);
@@ -41,4 +41,29 @@ test("card waits for ha-panel-lovelace before defining", async () => {
     "getConfigElement"
   );
   assert.equal(window.customCards.length, 1);
+});
+
+test("card renders with demand mode and no sensor.demand_reason", async () => {
+  const SabikCard = customElements.get("sabik-card");
+  const card = Object.create(SabikCard.prototype);
+  card.config = {};
+  card.loadingStates = {};
+  card.fanMenuOpen = true;
+  const entity = (platform_key, entity_id) => ({
+    entity_id, platform: "sabik", device_id: "d1", translation_key: platform_key,
+  });
+  card.hass = {
+    entities: {
+      a: entity("fan_speed", "select.x_fan_speed"),
+      b: entity("current_work_mode", "sensor.x_mode"),
+    },
+    states: {
+      "select.x_fan_speed": { state: "demand" },
+      "sensor.x_mode": { state: "medium" },
+    },
+  };
+  const out = card.render();
+  const text = JSON.stringify(out);
+  assert.match(text, /Demand mode: medium/);
+  assert.match(text, /fan-chevron-up/);
 });

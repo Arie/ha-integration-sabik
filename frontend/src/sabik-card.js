@@ -1,7 +1,7 @@
 // Sabik Lovelace card, based on wichers/lovelace-comfoair (MIT license, see LICENSE).
 import { SABIK_BG } from "./background.js";
 import { editorSchema, roomReadingParts } from "./editor-schema.js";
-import { bypassState, pickDevice, resolveEntities, temperatureDifference } from "./resolve.js";
+import { bypassState, demandState, pickDevice, resolveEntities, temperatureDifference } from "./resolve.js";
 
 // Registered up front: the picker does not need Lit, and this way the entry
 // exists even if Lovelace is slow to load.
@@ -148,7 +148,8 @@ class SabikCard extends LitElement {
       '0': 'low',
       '1': 'medium',
       '2': 'high',
-      '3': 'auto'
+      '3': 'auto',
+      '5': 'demand'
     };
 
     this._call('select', 'select_option', 'select.fan_speed', { option: fanModeMap[mode] });
@@ -187,7 +188,15 @@ class SabikCard extends LitElement {
     if (pickDevice(this.hass, this.config) === null) {
       return html`<ha-alert alert-type="error">Sabik device not found</ha-alert>`;
     }
-    const currentMode = this._state('sensor.selected_air_volume');
+    const demand = demandState(
+      this._state('select.fan_speed'),
+      this._state('sensor.demand_reason'),
+      this._state('sensor.current_work_mode')
+    );
+    const isSnooze = this._state('sensor.current_work_mode') === 'snooze';
+    const volume = this._state('sensor.selected_air_volume');
+    const showDemand = demand.active && !isSnooze;
+    const currentMode = demand.active ? '5' : volume;
     return html`
     <ha-card>
     <div class="container">
@@ -211,13 +220,15 @@ class SabikCard extends LitElement {
                       <ha-icon
                         class="clickable ${this.loadingStates.fan ? 'loading' : ''}"
                         @click=${this.handleFanClick}
+                        title=${showDemand ? demand.tooltip : ''}
                         icon="mdi:${({
+                          '5': 'fan-chevron-up',
                           '3': 'fan-auto',
                           '4': 'fan-off',
                           '0': 'fan-speed-1',
                           '1': 'fan-speed-2',
                           '2': 'fan-speed-3'
-                        }[currentMode])}">
+                        }[showDemand ? '5' : volume])}">
                       </ha-icon>
                       ${this.getFanMenuTmpl(currentMode)}
                     </span>
@@ -257,7 +268,8 @@ class SabikCard extends LitElement {
       { mode: '0', icon: 'fan-speed-1' },  // low
       { mode: '1', icon: 'fan-speed-2' },  // medium
       { mode: '2', icon: 'fan-speed-3' },  // high
-      { mode: '3', icon: 'fan-auto' }      // auto
+      { mode: '3', icon: 'fan-auto' },     // auto
+      { mode: '5', icon: 'fan-chevron-up' } // demand
     ];
 
     return html`

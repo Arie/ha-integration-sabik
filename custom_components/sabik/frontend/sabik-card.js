@@ -39,6 +39,18 @@ function bypassState(valve, manual, automatic) {
     turnOn: !manualOn
   };
 }
+var DEMAND_REASONS = {
+  co2: "CO2",
+  humidity: "humidity",
+  co2_and_humidity: "CO2 and humidity",
+  humidity_spike: "humidity spike"
+};
+function demandState(selected, reason, workMode) {
+  const active = selected === "demand";
+  const why = DEMAND_REASONS[reason];
+  const level = workMode ? `: ${workMode}` : "";
+  return { active, tooltip: `Demand mode${level}${why ? ` (${why})` : ""}` };
+}
 
 // src/editor-schema.js
 function editorSchema(hass) {
@@ -183,7 +195,8 @@ var SabikCard = class extends LitElement {
       "0": "low",
       "1": "medium",
       "2": "high",
-      "3": "auto"
+      "3": "auto",
+      "5": "demand"
     };
     this._call("select", "select_option", "select.fan_speed", { option: fanModeMap[mode] });
   }
@@ -211,7 +224,15 @@ var SabikCard = class extends LitElement {
     if (pickDevice(this.hass, this.config) === null) {
       return html`<ha-alert alert-type="error">Sabik device not found</ha-alert>`;
     }
-    const currentMode = this._state("sensor.selected_air_volume");
+    const demand = demandState(
+      this._state("select.fan_speed"),
+      this._state("sensor.demand_reason"),
+      this._state("sensor.current_work_mode")
+    );
+    const isSnooze = this._state("sensor.current_work_mode") === "snooze";
+    const volume = this._state("sensor.selected_air_volume");
+    const showDemand = demand.active && !isSnooze;
+    const currentMode = demand.active ? "5" : volume;
     return html`
     <ha-card>
     <div class="container">
@@ -233,13 +254,15 @@ var SabikCard = class extends LitElement {
                       <ha-icon
                         class="clickable ${this.loadingStates.fan ? "loading" : ""}"
                         @click=${this.handleFanClick}
+                        title=${showDemand ? demand.tooltip : ""}
                         icon="mdi:${{
+      "5": "fan-chevron-up",
       "3": "fan-auto",
       "4": "fan-off",
       "0": "fan-speed-1",
       "1": "fan-speed-2",
       "2": "fan-speed-3"
-    }[currentMode]}">
+    }[showDemand ? "5" : volume]}">
                       </ha-icon>
                       ${this.getFanMenuTmpl(currentMode)}
                     </span>
@@ -280,8 +303,10 @@ var SabikCard = class extends LitElement {
       // medium
       { mode: "2", icon: "fan-speed-3" },
       // high
-      { mode: "3", icon: "fan-auto" }
+      { mode: "3", icon: "fan-auto" },
       // auto
+      { mode: "5", icon: "fan-chevron-up" }
+      // demand
     ];
     return html`
       <span class="fan-menu" @click=${(e) => e.stopPropagation()}>

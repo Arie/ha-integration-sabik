@@ -50,3 +50,19 @@ export function bypassState(valve, manual, automatic) {
     turnOn: !manualOn,
   };
 }
+
+const DEMAND_REASONS = {
+  co2: "CO2",
+  humidity: "humidity",
+  co2_and_humidity: "CO2 and humidity",
+  humidity_spike: "humidity spike",
+};
+
+// selected: select.fan_speed; reason: sensor.demand_reason, which is absent on
+// an older integration and "none"/"unavailable" when there is nothing to say.
+export function demandState(selected, reason, workMode) {
+  const active = selected === "demand";
+  const why = DEMAND_REASONS[reason];
+  const level = workMode ? `: ${workMode}` : "";
+  return { active, tooltip: `Demand mode${level}${why ? ` (${why})` : ""}` };
+}
