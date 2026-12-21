@@ -44,7 +44,11 @@ from .registers import (
 _LOGGER = logging.getLogger(__name__)
 
 SETTLE_SECONDS = 300  # outdoor sensor reads stale air for this long after snooze
+WRITE_RETRY_SECONDS = 300  # a value the unit did not take is sent again after this
 STORAGE_VERSION = 1
+
+LEVEL = "fan speed (HR 132)"
+BOOST = "boost (coil 16)"
 
 
 def demand_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
@@ -88,9 +92,14 @@ class DemandController:
         # HR 132 as last written or confirmed; None means "not known yet".
         self._expected: int | None = None
         self._started_boost = False
-        # A boost-on write that raised may still have landed; settled on the next read.
-        self._boost_pending = False
+        # The last boost-on write raised or did not take, so a boost seen off
+        # afterwards was not switched off by the user.
+        self._boost_write_failed = False
         self._boost_ended_by_user = False
+        # Per target, the last value sent while the unit showed otherwise, and when.
+        self._attempts: dict[str, tuple[Any, float]] = {}
+        self._failing: set[str] = set()
+        self._written: dict[str, Any] = {}  # this refresh's writes, for the read-back
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
@@ -126,14 +135,43 @@ class DemandController:
         # Stored, or after a restart our boost would look like the user's and never end.
         await self._store.async_save(self._data_to_save())
 
+    def _failed(self, target: str, value: Any, reason: Any) -> None:
+        if target in self._failing:
+            return
+        self._failing.add(target)
+        _LOGGER.warning(
+            "Could not set the %s to %s: %s; trying again every %d minutes",
+            target,
+            value,
+            reason,
+            WRITE_RETRY_SECONDS // 60,
+        )
+
+    def _settled(self, target: str) -> None:
+        self._attempts.pop(target, None)
+        self._failing.discard(target)
+
+    def _may_write(self, target: str, value: Any, now: float) -> bool:
+        """Whether to send `value` now; records the attempt when it may."""
+        last = self._attempts.get(target)
+        if last is not None and last[0] == value:
+            # Sent before and still not shown. Waiting keeps a unit that ignores or
+            # rejects writes from being written every poll (HR 132 may wear flash).
+            self._failed(target, value, "the unit did not take it")
+            if now - last[1] < WRITE_RETRY_SECONDS:
+                return False
+        self._attempts[target] = (value, now)
+        return True
+
     async def _async_stop_boost(self) -> bool:
         try:
             await self._client.async_write_coil(COIL_BOOST, False)
         except SabikModbusError as err:
-            # Ending demand mode must not fail; the flag stays so the next poll retries.
-            _LOGGER.warning("Could not stop the demand boost: %s", err)
+            # Ending demand mode must not fail; still the owner, so a poll retries.
+            self._failed(BOOST, False, err)
             return False
-        await self._async_set_started_boost(False)
+        # Ownership ends once a read shows the boost off: a write may not take.
+        self._written[BOOST] = False
         return True
 
     async def async_activate(self) -> None:
@@ -143,6 +181,7 @@ class DemandController:
         self.active = True
         self._expected = None
         self._boost_ended_by_user = False
+        self._attempts.clear()
         await self._store.async_save(self._data_to_save())
 
     def deactivate(self) -> None:
@@ -168,7 +207,8 @@ class DemandController:
         """The user set boost: it is theirs now, whoever started it."""
         if self._started_boost and not on:
             self._boost_ended_by_user = True
-        self._boost_pending = False
+        self._boost_write_failed = False
+        self._settled(BOOST)
         await self._async_set_started_boost(False)
 
     async def async_set_set_point(self, name: str, value: float) -> None:
@@ -277,15 +317,16 @@ class DemandController:
             else absolute_humidity(inputs.outdoor_temperature, inputs.outdoor_humidity)
         )
 
-        if self._boost_pending:
-            self._boost_pending = False
-            if data.boost:
-                await self._async_set_started_boost(True)
+        self._written = {}
+        boost_write_failed, self._boost_write_failed = self._boost_write_failed, False
         if not self.active:
             if not self._started_boost:
                 return False
             if not data.boost:
+                self._settled(BOOST)
                 await self._async_set_started_boost(False)
+                return False
+            if not self._may_write(BOOST, False, now):
                 return False
             return await self._async_stop_boost()
         if data.snooze:
@@ -296,7 +337,7 @@ class DemandController:
             return False
         if self._started_boost and not data.boost:
             await self._async_set_started_boost(False)
-            self._boost_ended_by_user = decision.boost
+            self._boost_ended_by_user = decision.boost and not boost_write_failed
         if not decision.boost:
             self._boost_ended_by_user = False
 
@@ -314,26 +355,63 @@ class DemandController:
 
         level = FAN_SPEED_VALUES[decision.level]
         boost = decision.boost and not self._boost_ended_by_user
-        wrote = False
         if not self.active:
             # Ended while a save above was awaited; the user's choice stands.
             return False
-        try:
-            if level != data.selected_air_volume:
-                # Unknown until the write is confirmed: a lost reply may still have landed.
-                self._expected = None
+        wrote = False
+        running = level
+        if level == data.selected_air_volume:
+            self._settled(LEVEL)
+        elif not self._may_write(LEVEL, level, now):
+            # A change is measured against what the unit runs until the retry.
+            running = data.selected_air_volume
+        else:
+            # Unknown until the write is confirmed: a lost reply may still have landed.
+            self._expected = None
+            try:
                 await self._client.async_write_register(HR_AIR_VOLUME, level)
-                wrote = True
-            if not self.active:
-                # Ended during the write: a boost started now would have no owner.
+            except SabikModbusError as err:
+                self._failed(LEVEL, level, err)
+                return False
+            wrote = True
+            self._written[LEVEL] = level
+        if not self.active:
+            # Ended during the write: a boost started now would have no owner.
+            return wrote
+        self._expected = running
+
+        if boost == data.boost:
+            self._settled(BOOST)
+            return wrote
+        if not self._may_write(BOOST, boost, now):
+            return wrote
+        if boost:
+            # Stored before the write: after a restart a boost whose reply was lost
+            # must still be ours, or nobody would end it.
+            await self._async_set_started_boost(True)
+            if not (self.active and self._started_boost):
                 return wrote
-            self._expected = level
-            if boost != data.boost:
-                self._boost_pending = boost
-                await self._client.async_write_coil(COIL_BOOST, boost)
-                self._boost_pending = False
-                wrote = True
-                await self._async_set_started_boost(boost)
+            self._boost_write_failed = True
+        try:
+            await self._client.async_write_coil(COIL_BOOST, boost)
         except SabikModbusError as err:
-            _LOGGER.warning("Could not apply the demand decision: %s", err)
-        return wrote
+            self._failed(BOOST, boost, err)
+            return wrote
+        self._boost_write_failed = False
+        self._written[BOOST] = boost
+        return True
+
+    async def async_read_back(self, data: SabikData) -> None:
+        """Check a read taken right after this refresh's writes."""
+        written, self._written = self._written, {}
+        level = written.get(LEVEL)
+        if level is not None and data.selected_air_volume != level:
+            # Taken but not applied: nobody changed the speed, so it is no override.
+            self._expected = data.selected_air_volume
+        if BOOST not in written:
+            return
+        if not data.boost:
+            if written[BOOST]:
+                self._boost_write_failed = True
+            else:
+                await self._async_set_started_boost(False)

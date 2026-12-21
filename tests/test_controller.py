@@ -18,7 +18,11 @@ from custom_components.sabik.const import (
     CONF_HUMIDITY_SENSORS,
     DOMAIN,
 )
-from custom_components.sabik.controller import SETTLE_SECONDS, DemandController
+from custom_components.sabik.controller import (
+    SETTLE_SECONDS,
+    WRITE_RETRY_SECONDS,
+    DemandController,
+)
 from custom_components.sabik.demand import EXTRACT, SetPoints, decide
 from custom_components.sabik.modbus import SabikModbusError
 
@@ -482,6 +486,11 @@ async def test_write_failure_is_retried_and_is_not_an_override(
     assert fake_client.writes == []
 
     fake_client.fail_writes = False
+    clock.now += WRITE_RETRY_SECONDS - 1
+    await coordinator.async_refresh()
+    assert fake_client.writes == []
+
+    clock.now += 1
     await coordinator.async_refresh()
     assert fake_client.writes == [("hr", 132, 2)]
     assert coordinator.demand.active is True
@@ -857,7 +866,12 @@ async def test_boost_write_that_failed_is_retried(
 
     clock.now += 30
     await entry.runtime_data.async_refresh()
+    assert fake_client.writes == []
+
+    clock.now += WRITE_RETRY_SECONDS - 30
+    await entry.runtime_data.async_refresh()
     assert fake_client.writes == [("coil", 16, True)]
+    assert entry.runtime_data.demand._started_boost is True
 
 
 async def test_no_level_write_when_demand_ends_while_saving(
@@ -998,3 +1012,128 @@ async def test_failed_read_back_keeps_the_first_read(
     assert fake_client.writes == [("hr", 132, 2)]
     assert coordinator.last_update_success is True
     assert coordinator.data.selected_air_volume == 1
+
+
+def _warnings(caplog, text: str) -> list:
+    return [
+        r
+        for r in caplog.records
+        if r.levelname == "WARNING" and text in r.getMessage()
+    ]
+
+
+async def test_fan_speed_the_unit_does_not_take_is_sent_once_per_window(
+    hass: HomeAssistant, setup_integration, fake_client, clock, caplog
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    coordinator = entry.runtime_data
+
+    async def dropped(address: int, value: int) -> None:
+        fake_client.writes.append(("hr", address, value))
+
+    hass.states.async_set(CO2, "1050")
+    with patch.object(fake_client, "async_write_register", dropped):
+        for _ in range(10):
+            await coordinator.async_refresh()
+            clock.now += 30
+        assert fake_client.writes == [("hr", 132, 2)]
+        assert coordinator.demand.active is True
+
+        clock.now += WRITE_RETRY_SECONDS - 300
+        await coordinator.async_refresh()
+        assert fake_client.writes == [("hr", 132, 2)] * 2
+
+    assert len(_warnings(caplog, "HR 132")) == 1
+    assert coordinator.demand.active is True
+
+    # Still an override when someone changes the speed during the wait.
+    fake_client.writes.clear()
+    fake_client.hr[132] = 0
+    clock.now += 30
+    await coordinator.async_refresh()
+    assert coordinator.demand.active is False
+    assert fake_client.writes == []
+
+
+async def test_boost_off_the_unit_does_not_take_is_sent_once_per_window(
+    hass: HomeAssistant, setup_integration, fake_client, clock, caplog
+) -> None:
+    entry = await _spiking(hass, setup_integration, fake_client, clock)
+    coordinator = entry.runtime_data
+    fake_client.writes.clear()
+    write_coil = fake_client.async_write_coil
+
+    async def dropped(address: int, value: bool) -> None:
+        fake_client.writes.append(("coil", address, value))
+
+    clock.now += 300
+    fake_client.ir[29] = 57
+    with patch.object(fake_client, "async_write_coil", dropped):
+        for _ in range(10):
+            await coordinator.async_refresh()
+            clock.now += 29
+        assert fake_client.writes == [("coil", 16, False)]
+
+        clock.now = clock.now - 290 + WRITE_RETRY_SECONDS
+        await coordinator.async_refresh()
+        assert fake_client.writes == [("coil", 16, False)] * 2
+
+    assert len(_warnings(caplog, "coil 16")) == 1
+    assert coordinator.demand.active is True
+
+    # Still ours: once the unit takes the write, the boost ends.
+    fake_client.writes.clear()
+    clock.now += WRITE_RETRY_SECONDS
+    with patch.object(fake_client, "async_write_coil", write_coil):
+        await coordinator.async_refresh()
+        await coordinator.async_refresh()
+    assert fake_client.writes == [("coil", 16, False)]
+    assert fake_client.coil[16] is False
+    assert coordinator.demand._started_boost is False
+
+
+async def test_boost_on_the_unit_does_not_take_is_sent_once_per_window(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    async def dropped(address: int, value: bool) -> None:
+        fake_client.writes.append(("coil", address, value))
+
+    entry = await _spike_with_coil_write(
+        hass, setup_integration, fake_client, clock, dropped
+    )
+    coordinator = entry.runtime_data
+    assert fake_client.writes == [("coil", 16, True)]
+
+    with patch.object(fake_client, "async_write_coil", dropped):
+        for _ in range(9):
+            clock.now += 30
+            await coordinator.async_refresh()
+        assert fake_client.writes == [("coil", 16, True)]
+
+        clock.now += WRITE_RETRY_SECONDS - 270
+        await coordinator.async_refresh()
+    assert fake_client.writes == [("coil", 16, True)] * 2
+
+
+async def test_boost_whose_reply_was_lost_stays_ours_after_a_reload(
+    hass: HomeAssistant, setup_integration, fake_client, hass_storage, clock
+) -> None:
+    write_coil = fake_client.async_write_coil
+
+    async def lands_then_raises(address: int, value: bool) -> None:
+        await write_coil(address, value)
+        raise SabikModbusError("No response from the unit")
+
+    entry = await _spike_with_coil_write(
+        hass, setup_integration, fake_client, clock, lands_then_raises
+    )
+    assert fake_client.coil[16] is True
+    assert hass_storage[_key(entry)]["data"]["started_boost"] is True
+    fake_client.writes.clear()
+
+    clock.now += 60
+    fake_client.ir[29] = 57
+    await _reload(hass, entry, fake_client)
+
+    assert fake_client.writes == [("coil", 16, False)]
+    assert entry.runtime_data.demand.active is True

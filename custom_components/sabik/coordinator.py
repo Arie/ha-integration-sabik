@@ -89,18 +89,20 @@ class SabikCoordinator(DataUpdateCoordinator[SabikData]):
         except SabikModbusError as err:
             self.demand.connection_lost()
             raise UpdateFailed(str(err)) from err
-        if await self._async_apply_demand(data):
+        if await self._async_demand(self.demand.async_apply(data)):
             try:
                 data = decode(await self.client.async_read(READ_PLAN))
             except SabikModbusError as err:
                 # The first read is a few seconds old at most; better than no data.
                 _LOGGER.debug("Could not read back after a demand write: %s", err)
+            else:
+                await self._async_demand(self.demand.async_read_back(data))
         return data
 
-    async def _async_apply_demand(self, data: SabikData) -> bool:
+    async def _async_demand(self, step: Awaitable[bool | None]) -> bool:
         # A bug in demand mode must not make every entity unavailable.
         try:
-            return await self.demand.async_apply(data)
+            return bool(await step)
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Demand mode failed")
             return False
