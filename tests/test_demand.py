@@ -276,3 +276,9 @@ def test_initial_state_holds_the_given_level():
     held = decide(inputs(co2=None), SP, state, 699)
     dropped = decide(inputs(co2=None), SP, held.state, 700)
     assert (held.level, dropped.level) == ("medium", "low")
+
+
+def test_lone_low_sample_does_not_block_a_spike():
+    decisions = run(rises([56, 56, 50, 56, 56, 65, 66], step=60))
+    assert [d.boost for d in decisions] == [False] * 5 + [True, True]
+    assert decisions[5].state.spike.baseline == 56

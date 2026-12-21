@@ -207,10 +207,17 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
             and source.humidity is not None
         ):
             earlier = [h for t, h in history if t < now]
-            low = min(earlier, default=source.humidity)
-            # One low sample may be a glitch; a baseline needs two readings near it.
-            support = sum(1 for h in earlier if h <= low + 1)
-            if support >= 2 and source.humidity - low >= set_points.spike_rise:
+            # One low sample may be a glitch: the baseline is the lowest reading
+            # with at least two readings at or near it.
+            low = next(
+                (
+                    h
+                    for h in sorted(earlier)
+                    if sum(1 for x in earlier if x <= h + 1) >= 2
+                ),
+                None,
+            )
+            if low is not None and source.humidity - low >= set_points.spike_rise:
                 spike = Spike(source.key, low, now)
 
     effective_co2 = max((v.level for v in co2_votes.values()), default=0)
