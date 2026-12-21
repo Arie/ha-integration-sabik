@@ -87,6 +87,11 @@ class Decision:
     state: State
 
 
+def initial_state(level: str, now: float) -> State:
+    """State for a unit already running at `level`, held as if chosen at `now`."""
+    return State(level=LEVELS.index(level), level_since=now)
+
+
 def absolute_humidity(temperature: float, humidity: float) -> float:
     """Absolute humidity in g/m³ from °C and relative humidity in %."""
     return (

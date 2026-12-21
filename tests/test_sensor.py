@@ -12,6 +12,8 @@ from homeassistant.helpers.entity_registry import RegistryEntryDisabler
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
+from custom_components.sabik.controller import SETTLE_SECONDS
+
 from .test_controller import CO2, CO2_OPTIONS, clock, _spiking  # noqa: F401
 from .test_migration import OLD_ENTITIES
 
@@ -177,6 +179,8 @@ async def test_absolute_humidity_sensors(
     hass: HomeAssistant, setup_integration, fake_client, clock
 ) -> None:
     entry = await setup_integration()
+    clock.now += SETTLE_SECONDS  # outdoor readings settle after startup
+    await entry.runtime_data.async_refresh()
     indoor = hass.states.get("sensor.sabik_absolute_humidity_indoor")
     outdoor = hass.states.get("sensor.sabik_absolute_humidity_outdoor")
     demand = entry.runtime_data.demand

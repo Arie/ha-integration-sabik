@@ -10,6 +10,7 @@ from custom_components.sabik.demand import (
     State,
     absolute_humidity,
     decide,
+    initial_state,
 )
 
 SP = SetPoints()
@@ -268,3 +269,10 @@ def test_spike_ends_when_its_source_is_removed():
         [(0, step(55)), (30, step(55)), (60, step(65)), (90, step(None, extra=False))]
     )
     assert [d.boost for d in decisions] == [False, False, True, False]
+
+
+def test_initial_state_holds_the_given_level():
+    state = initial_state("medium", 100)
+    held = decide(inputs(co2=None), SP, state, 699)
+    dropped = decide(inputs(co2=None), SP, held.state, 700)
+    assert (held.level, dropped.level) == ("medium", "low")

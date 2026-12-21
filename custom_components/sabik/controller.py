@@ -20,6 +20,7 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 from .const import CONF_CO2_SENSORS, CONF_HUMIDITY_SENSORS, DOMAIN
 from .demand import (
     EXTRACT,
+    LEVELS,
     Decision,
     HumiditySource,
     Inputs,
@@ -27,6 +28,7 @@ from .demand import (
     State,
     absolute_humidity,
     decide,
+    initial_state,
 )
 from .modbus import SabikClient, SabikModbusError
 from .registers import (
@@ -34,6 +36,7 @@ from .registers import (
     COIL_SNOOZE,
     COIL_WORK_MODE_AUTO,
     FAN_SPEED_VALUES,
+    FAN_SPEEDS,
     HR_AIR_VOLUME,
     SabikData,
 )
@@ -79,7 +82,9 @@ class DemandController:
         self.absolute_humidity_indoor: float | None = None
         self.absolute_humidity_outdoor: float | None = None
         self._state = State()
-        self._snooze_seen: float | None = None
+        self._started = False
+        # A restart may follow a snooze whose end was never seen, so start settling.
+        self._settle_start = monotonic()
         # HR 132 as last written or confirmed; None means "not known yet".
         self._expected: int | None = None
         self._started_boost = False
@@ -216,11 +221,11 @@ class DemandController:
             )
 
         if data.snooze:
-            self._snooze_seen = now
+            self._settle_start = now
         outdoor_usable = not (
             data.snooze
             or data.outdoor_sensor_fault
-            or (self._snooze_seen is not None and now - self._snooze_seen < SETTLE_SECONDS)
+            or now - self._settle_start < SETTLE_SECONDS
         )
         return Inputs(
             co2={e: self._state_value(e) for e in options.get(CONF_CO2_SENSORS, [])},
@@ -232,6 +237,13 @@ class DemandController:
     async def async_apply(self, data: SabikData) -> bool:
         """Decide and write the result; True when the unit was written to."""
         now = monotonic()
+        if not self._started:
+            self._started = True
+            # Sensors may not report yet after a restart; hold the running level
+            # instead of dropping to low and climbing back.
+            level = FAN_SPEEDS.get(data.selected_air_volume)
+            if self.active and level in LEVELS:
+                self._state = initial_state(level, now)
         inputs = self._inputs(data, now)
         decision = decide(inputs, self.set_points, self._state, now)
         self._state = decision.state

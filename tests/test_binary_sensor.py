@@ -4,6 +4,9 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_registry import RegistryEntryDisabler
+
+from custom_components.sabik.controller import SETTLE_SECONDS
+
 from .test_controller import clock  # noqa: F401
 
 OLD_BINARY_SENSOR_IDS = [
@@ -84,6 +87,9 @@ async def test_drying_possible_on_off_and_unavailable(
 ) -> None:
     entity_id = "binary_sensor.sabik_drying_possible"
     entry = await setup_integration()
+    assert hass.states.get(entity_id).state == "unavailable"  # settling after startup
+    clock.now += SETTLE_SECONDS
+    await entry.runtime_data.async_refresh()
     assert hass.states.get(entity_id).state == "on"
 
     # Outdoor air as humid as the extract air leaves nothing to dry with.

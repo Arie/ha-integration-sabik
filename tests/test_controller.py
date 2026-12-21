@@ -269,8 +269,9 @@ async def test_state_survives_reload(
 ) -> None:
     entry = await _active(hass, setup_integration, fake_client)
     await entry.runtime_data.demand.async_set_set_point("co2_medium", 750)
-    # Changed while unloaded: no expected value exists yet after a load.
-    fake_client.hr[132] = 2
+    # Changed while unloaded: no expected value exists yet after a load. Low, not
+    # high: a higher level found at startup is held for the hold time.
+    fake_client.hr[132] = 0
 
     with patch(
         "custom_components.sabik.modbus.create_client", return_value=fake_client
@@ -607,3 +608,115 @@ async def test_own_boost_showing_as_active_does_not_pause(
 
     assert fake_client.writes == [("coil", 16, False)]
     assert entry.runtime_data.demand.active is True
+
+
+async def test_reload_holds_the_running_level_before_sensors_report(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    assert fake_client.hr[132] == 1
+
+    hass.states.async_remove(CO2)
+    clock.now += 60
+    with patch("custom_components.sabik.controller.decide", wraps=decide) as spy:
+        await _reload(hass, entry, fake_client)
+    coordinator = entry.runtime_data
+    assert coordinator.last_update_success is True
+    assert spy.call_args.args[0].co2 == {CO2: None}
+    assert coordinator.demand.decision.level == "medium"
+    assert fake_client.writes == []
+
+    hass.states.async_set(CO2, "900")
+    clock.now += 30
+    await coordinator.async_refresh()
+    assert fake_client.writes == []
+    assert coordinator.demand.decision.reason == "co2"
+
+
+async def test_reload_inside_the_margin_keeps_medium(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client)
+    hass.states.async_set(CO2, "750")
+    await entry.runtime_data.async_refresh()
+    assert fake_client.writes == []
+
+    clock.now += 60
+    await _reload(hass, entry, fake_client)
+
+    assert fake_client.writes == []
+    assert entry.runtime_data.data.fan_speed == "medium"
+
+
+async def test_startup_seeds_nothing_while_demand_is_off(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    fake_client.hr[132] = 2
+    hass.states.async_set(CO2, "500")
+    entry = await setup_integration(CO2_OPTIONS)
+
+    assert entry.runtime_data.demand.decision.level == "low"
+
+
+async def test_outdoor_readings_settle_after_startup(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    # A restart may follow a snooze whose end was never seen.
+    entry = await setup_integration()
+    demand = entry.runtime_data.demand
+    assert demand.absolute_humidity_outdoor is None
+    assert demand.decision.drying_possible is None
+
+    clock.now += SETTLE_SECONDS
+    await entry.runtime_data.async_refresh()
+    assert demand.absolute_humidity_outdoor is not None
+    assert demand.decision.drying_possible is True
+
+
+async def test_demand_resumes_when_snooze_ends(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client, co2="500")
+    coordinator = entry.runtime_data
+    assert fake_client.hr[132] == 0
+    fake_client.writes.clear()
+
+    fake_client.coil[17] = True
+    hass.states.async_set(CO2, "1050")
+    clock.now += 60
+    await coordinator.async_refresh()
+    assert fake_client.writes == []
+
+    fake_client.coil[17] = False
+    clock.now += 60
+    await coordinator.async_refresh()
+    assert fake_client.writes == [("hr", 132, 2)]
+    assert coordinator.demand.active is True
+
+
+async def test_humidity_counts_again_only_after_snooze_settles(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client, co2="500")
+    coordinator = entry.runtime_data
+    clock.now += SETTLE_SECONDS
+    await coordinator.async_refresh()
+    fake_client.writes.clear()
+
+    # Wet during a long snooze, so no spike is seen when it ends.
+    fake_client.coil[17] = True
+    fake_client.ir[29] = 75
+    for _ in range(3):
+        clock.now += 300
+        await coordinator.async_refresh()
+    fake_client.coil[17] = False
+
+    clock.now += 60
+    await coordinator.async_refresh()
+    assert coordinator.demand.decision.drying_possible is None
+    assert fake_client.writes == []
+
+    clock.now += SETTLE_SECONDS - 60
+    await coordinator.async_refresh()
+    assert coordinator.demand.decision.reason == "humidity"
+    assert fake_client.writes == [("hr", 132, 1)]
