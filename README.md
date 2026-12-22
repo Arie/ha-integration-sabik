@@ -5,8 +5,7 @@
 A native Home Assistant integration for the S&P Sabik heat recovery unit (Sabik 350; other Sabik sizes with the same Modbus register map should work but are untested).
 
 - Talks Modbus directly to the unit: over a USB/RS485 adapter on the Home Assistant host, or over the network through ser2net or an RS485 gateway.
-- Needs no MQTT broker, no separate bridge and no YAML. Everything is set up in the UI.
-- Ships the Sabik dashboard card, which registers itself: no separate card to install and no dashboard resource to add.
+- Ships the Sabik dashboard card, which registers itself.
 - Replaces the [Ruby Modbus→MQTT bridge](https://github.com/Arie/sabik) and the [separate card](https://github.com/Arie/lovelace-sabik), with a one-click migration that keeps your entity IDs and history.
 
 Requires Home Assistant **2026.10.4** or newer.
