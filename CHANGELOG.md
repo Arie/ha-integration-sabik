@@ -3,6 +3,11 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+- The minimum Home Assistant version is now 2026.11.0, the first release that always ships pyserial, which the setup dialog needs to list serial ports.
+
 ## [0.2.2] - 2026-12-21
 
 ### Changed

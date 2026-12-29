@@ -8,7 +8,7 @@ A native Home Assistant integration for the S&P Sabik heat recovery unit (Sabik 
 - Ships the Sabik dashboard card, which registers itself.
 - Replaces the [Ruby Modbus→MQTT bridge](https://github.com/Arie/sabik) and the [separate card](https://github.com/Arie/lovelace-sabik), with a one-click migration that keeps your entity IDs and history.
 
-Requires Home Assistant **2026.10.4** or newer.
+Requires Home Assistant **2026.11.0** or newer.
 
 ![The Sabik card: outdoor, exhaust, extract and supply air temperatures and humidity around the heat exchanger diagram, fan speeds, the room temperature in the middle, and the fan, filter, bypass, defrost and summer mode indicators along the bottom](https://raw.githubusercontent.com/Arie/ha-integration-sabik/master/images/sabik-card.png)
 
