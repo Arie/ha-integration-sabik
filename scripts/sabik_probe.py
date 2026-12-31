@@ -39,6 +39,17 @@ def _compact(values: dict) -> str:
     return " ".join(out)
 
 
+def _ranges(addresses: list[int]) -> str:
+    """Render sorted addresses as ``a..b`` runs."""
+    out: list[str] = []
+    for address in addresses:
+        if out and out[-1][1] == address - 1:
+            out[-1][1] = address
+        else:
+            out.append([address, address])
+    return " ".join(f"{a}..{b}" if b > a else str(a) for a, b in out) or "-"
+
+
 async def _read(client):
     start = time.monotonic()
     raw = await client.async_read(READ_PLAN)
@@ -95,6 +106,23 @@ async def cmd_regs(client, args) -> None:
     print(f"read back hr {args.addr} = {await _read_back(client, 'hr', args.addr, len(args.values))}")
 
 
+async def cmd_scan(client, args) -> None:
+    """Read every address in a range one at a time and report which ones answer."""
+    found: dict[int, int] = {}
+    refused: list[int] = []
+    silent: list[int] = []
+    for address in range(args.start, args.end + 1):
+        try:
+            found[address] = (await _read_back(client, args.kind, address))[0]
+        except SabikModbusError as err:
+            # An exception reply means "no such address"; silence may be noise.
+            (refused if "returned an error" in str(err) else silent).append(address)
+    print(f"{args.kind.upper()} {args.start}..{args.end}: {len(found)} readable")
+    print(_compact(found))
+    print(f"refused: {_ranges(refused)}")
+    print(f"no answer: {_ranges(silent)}")
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Probe a Sabik unit over Modbus.")
     p.add_argument("--port", help="serial device path (selects the serial transport)")
@@ -119,6 +147,11 @@ def _parser() -> argparse.ArgumentParser:
     rs.add_argument("addr", type=int)
     rs.add_argument("values", type=int, nargs="+")
     rs.set_defaults(func=cmd_regs)
+    sc = sub.add_parser("scan")
+    sc.add_argument("kind", choices=("di", "coil", "ir", "hr"))
+    sc.add_argument("start", type=int)
+    sc.add_argument("end", type=int)
+    sc.set_defaults(func=cmd_scan)
     return p
 
 
