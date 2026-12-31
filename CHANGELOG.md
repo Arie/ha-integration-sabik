@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-31
 
 ### Added
 - CO2 boost: a new set point, `number.sabik_co2_boost_threshold`, lets demand mode switch boost on when CO2 keeps rising at high speed. It is off (0) by default.
@@ -59,6 +59,7 @@ bridge and the separate Sabik Card.
 - After migration the Home Assistant log shows "Cannot rename statistic_id ... already in use" recorder errors. This is expected and harmless: history stays on the old entity IDs.
 - If the Sabik device has an area (the migration copies the old device's area), entities added by later updates get the area in their entity ID, for example `binary_sensor.zolder_sabik_automatic_bypass`. Rename them by hand if you want them to match.
 
+[0.3.0]: https://github.com/Arie/ha-integration-sabik/releases/tag/v0.3.0
 [0.2.2]: https://github.com/Arie/ha-integration-sabik/releases/tag/v0.2.2
 [0.2.1]: https://github.com/Arie/ha-integration-sabik/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Arie/ha-integration-sabik/releases/tag/v0.2.0
