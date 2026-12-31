@@ -327,6 +327,44 @@ async def test_remove_entry_deletes_store(
     assert _key(entry) not in hass_storage
 
 
+async def test_co2_boost_on_and_off(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await _active(hass, setup_integration, fake_client, co2="1050")
+    demand = entry.runtime_data.demand
+    await demand.async_set_set_point("co2_boost", 1200)
+
+    hass.states.async_set(CO2, "1250")
+    await entry.runtime_data.async_refresh()
+    assert fake_client.writes == [("coil", 16, True)]
+    assert demand.decision.reason == "co2_boost"
+
+    fake_client.writes.clear()
+    hass.states.async_set(CO2, "1090")
+    await entry.runtime_data.async_refresh()
+    assert fake_client.writes == [("coil", 16, False)]
+    assert demand.active is True
+
+
+async def test_co2_boost_must_be_above_high(
+    hass: HomeAssistant, setup_integration, fake_client, clock
+) -> None:
+    entry = await setup_integration()
+    demand = entry.runtime_data.demand
+
+    for name, value in (("co2_boost", 1000), ("co2_boost", 50)):
+        with pytest.raises(ServiceValidationError) as err:
+            await demand.async_set_set_point(name, value)
+        assert err.value.translation_key == "threshold_order"
+
+    await demand.async_set_set_point("co2_boost", 1200)
+    with pytest.raises(ServiceValidationError):
+        await demand.async_set_set_point("co2_high", 1200)
+    await demand.async_set_set_point("co2_boost", 0)
+    await demand.async_set_set_point("co2_high", 1200)
+    assert demand.set_points == SetPoints(co2_high=1200)
+
+
 async def test_threshold_order_rejected(
     hass: HomeAssistant, setup_integration, fake_client, hass_storage, clock
 ) -> None:

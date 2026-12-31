@@ -12,6 +12,10 @@ test("humidity spike reason", () => {
   assert.equal(demandState("demand", "humidity_spike", "boost").tooltip, "Demand mode: boost (humidity spike)");
 });
 
+test("CO2 boost reason", () => {
+  assert.equal(demandState("demand", "co2_boost", "boost").tooltip, "Demand mode: boost (CO2)");
+});
+
 test("combined and humidity reasons", () => {
   assert.equal(demandState("demand", "co2_and_humidity", "high").tooltip, "Demand mode: high (CO2 and humidity)");
   assert.equal(demandState("demand", "humidity", "high").tooltip, "Demand mode: high (humidity)");

@@ -43,7 +43,8 @@ var DEMAND_REASONS = {
   co2: "CO2",
   humidity: "humidity",
   co2_and_humidity: "CO2 and humidity",
-  humidity_spike: "humidity spike"
+  humidity_spike: "humidity spike",
+  co2_boost: "CO2"
 };
 function demandState(selected, reason, workMode) {
   const active = selected === "demand";

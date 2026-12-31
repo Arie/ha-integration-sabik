@@ -189,7 +189,8 @@
           "co2": "CO2",
           "humidity": "Humidity",
           "co2_and_humidity": "CO2 and humidity",
-          "humidity_spike": "Humidity spike"
+          "humidity_spike": "Humidity spike",
+          "co2_boost": "CO2 boost"
         }
       },
       "absolute_humidity_indoor": {
@@ -307,6 +308,9 @@
       "co2_high_threshold": {
         "name": "CO2 high threshold"
       },
+      "co2_boost_threshold": {
+        "name": "CO2 boost threshold"
+      },
       "humidity_medium_threshold": {
         "name": "Humidity medium threshold"
       },
@@ -343,7 +347,7 @@
       "message": "Outdoor temperature {value} °C is below the summer mode minimum of {minimum} °C"
     },
     "threshold_order": {
-      "message": "The medium threshold must be lower than the high threshold."
+      "message": "Thresholds must go up: medium below high, and high below boost (unless boost is 0)."
     }
   },
   "issues": {

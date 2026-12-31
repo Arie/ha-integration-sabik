@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- CO2 boost: a new set point, `number.sabik_co2_boost_threshold`, lets demand mode switch boost on when CO2 keeps rising at high speed. It is off (0) by default.
 - The README lists the supported units: Sabik 210, 350, 500 and 600, including the enthalpy (E) and RF versions.
 
 ### Changed

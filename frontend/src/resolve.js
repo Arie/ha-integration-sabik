@@ -56,6 +56,7 @@ const DEMAND_REASONS = {
   humidity: "humidity",
   co2_and_humidity: "CO2 and humidity",
   humidity_spike: "humidity spike",
+  co2_boost: "CO2",
 };
 
 // selected: select.fan_speed; reason: sensor.demand_reason, which is absent on

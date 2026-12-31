@@ -199,6 +199,7 @@ NEW_ENTITIES = {
     "number": [
         "co2_medium_threshold",
         "co2_high_threshold",
+        "co2_boost_threshold",
         "humidity_medium_threshold",
         "humidity_high_threshold",
         "humidity_spike_rise",
@@ -217,6 +218,13 @@ def test_every_new_key_is_translated_in_both_languages(language: str) -> None:
         for key in keys:
             assert entity[platform][key]["name"], (platform, key)
     reasons = entity["sensor"]["demand_reason"]["state"]
-    assert set(reasons) == {"none", "co2", "humidity", "co2_and_humidity", "humidity_spike"}
+    assert set(reasons) == {
+        "none",
+        "co2",
+        "humidity",
+        "co2_and_humidity",
+        "humidity_spike",
+        "co2_boost",
+    }
     assert entity["select"]["fan_speed"]["state"]["demand"]
     assert entity["fan"]["ventilation"]["state_attributes"]["preset_mode"]["state"]["demand"]

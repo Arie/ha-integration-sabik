@@ -129,6 +129,11 @@ SET_POINTS: tuple[SabikSetPointEntityDescription, ...] = (
         "co2_high_threshold", "co2_high", UnitOfRatio.PARTS_PER_MILLION,
         400, 2000, 50, NumberDeviceClass.CO2,
     ),
+    # 0 is off, so the range starts below the other CO2 thresholds.
+    _set_point(
+        "co2_boost_threshold", "co2_boost", UnitOfRatio.PARTS_PER_MILLION,
+        0, 2000, 50, NumberDeviceClass.CO2,
+    ),
     _set_point(
         "humidity_medium_threshold", "humidity_medium", PERCENTAGE,
         40, 95, 1, NumberDeviceClass.HUMIDITY,

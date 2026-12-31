@@ -142,6 +142,7 @@ All entities belong to one device, **Sabik**.
 | `number.sabik_min_temperature_difference_for_bypass` | 3.0–6.0 °C |
 | `number.sabik_manual_bypass_timer` | 1–8 h |
 | `number.sabik_co2_medium_threshold`, `number.sabik_co2_high_threshold` | Demand mode set points, 400–2000 ppm. See [Demand mode](#demand-mode). |
+| `number.sabik_co2_boost_threshold` | Demand mode set point, 0–2000 ppm. 0 turns the CO2 boost off. |
 | `number.sabik_humidity_medium_threshold`, `number.sabik_humidity_high_threshold` | Demand mode set points, 40–95 %. |
 | `number.sabik_humidity_spike_rise` | Demand mode set point, 0–20 points. 0 turns the spike boost off. |
 | `button.sabik_reset_filter_alarm` | Resets the filter alarm. |
@@ -194,11 +195,12 @@ These are number entities on the Sabik device. The defaults are:
 |---|---|---|
 | `number.sabik_co2_medium_threshold` | 800 ppm | Medium speed from here |
 | `number.sabik_co2_high_threshold` | 1000 ppm | High speed from here |
+| `number.sabik_co2_boost_threshold` | 0 (off) | Boost from here. See [Busy house: CO2 boost](#busy-house-co2-boost). |
 | `number.sabik_humidity_medium_threshold` | 70 % | Medium speed from here |
 | `number.sabik_humidity_high_threshold` | 80 % | High speed from here |
 | `number.sabik_humidity_spike_rise` | 6 points | Rise that counts as a spike. 0 turns spike boost off. |
 
-The high threshold must be above the medium one.
+The high threshold must be above the medium one, and the CO2 boost threshold above the CO2 high one unless it is 0.
 
 ### Speeding up and slowing down
 
@@ -212,7 +214,15 @@ Ventilating only dries your home when the outdoor air holds less water than the 
 
 For example, 30 °C at 80 % outside is about 24 g/m³. That is wetter than almost any indoor air, so ventilating harder would not dry anything. Demand mode then ignores humidity and follows CO2 only.
 
-`binary_sensor.sabik_drying_possible` shows the result for the unit's extract air. `sensor.sabik_absolute_humidity_indoor` and `sensor.sabik_absolute_humidity_outdoor` show the two values. `sensor.sabik_demand_reason` tells why the fan runs at its speed: none, CO2, humidity, CO2 and humidity, or humidity spike.
+`binary_sensor.sabik_drying_possible` shows the result for the unit's extract air. `sensor.sabik_absolute_humidity_indoor` and `sensor.sabik_absolute_humidity_outdoor` show the two values. `sensor.sabik_demand_reason` tells why the fan runs at its speed: none, CO2, humidity, CO2 and humidity, humidity spike, or CO2 boost.
+
+### Busy house: CO2 boost
+
+High speed is the most demand mode asks for by default. With many people in the house that may not be enough, and CO2 keeps rising. Set `number.sabik_co2_boost_threshold` to let demand mode switch boost on from that level, for example 1200 ppm. Boost stops when CO2 is 100 ppm under the threshold, and the fan goes back to high.
+
+Pick a value your home doesn't reach on a normal day, because boost is loud and uses the most power. It is off (0) by default.
+
+If you switch boost off yourself, demand mode leaves it off until CO2 has dropped to 100 ppm under the threshold.
 
 ### Showers: spike boost
 

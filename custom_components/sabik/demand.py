@@ -28,6 +28,7 @@ SPIKE_MISSING_SECONDS = 60  # a spike ends once its source is missing this long
 class SetPoints:
     co2_medium: float = 800
     co2_high: float = 1000
+    co2_boost: float = 0  # 0 turns the CO2 boost off
     humidity_medium: float = 70
     humidity_high: float = 80
     spike_rise: float = 6
@@ -81,8 +82,9 @@ class State:
 @dataclass(frozen=True)
 class Decision:
     level: str  # one of LEVELS
-    boost: bool  # True while a humidity spike boost should run
-    reason: str  # none | co2 | humidity | co2_and_humidity | humidity_spike
+    boost: bool  # True while a humidity spike or CO2 boost should run
+    # none | co2 | humidity | co2_and_humidity | humidity_spike | co2_boost
+    reason: str
     drying_possible: bool | None  # for the EXTRACT source; None when unknown
     state: State
 
@@ -104,23 +106,24 @@ def absolute_humidity(temperature: float, humidity: float) -> float:
 def _update_vote(
     previous: Vote,
     value: float | None,
-    medium: float,
-    high: float,
+    thresholds: tuple[float, ...],  # ascending; the vote is how many are reached
     margin: float,
     now: float,
 ) -> Vote:
+    if previous.level > len(thresholds):
+        # The boost threshold was switched off while a vote stood at it.
+        previous = Vote(len(thresholds), previous.seen)
     if value is None:
         if previous.seen is not None and now - previous.seen < GRACE_SECONDS:
             return previous
         return Vote(0, previous.seen)
 
-    reached = 2 if value >= high else 1 if value >= medium else 0
+    reached = sum(1 for threshold in thresholds if value >= threshold)
     level = previous.level
     if reached >= level:
         level = reached
     else:
-        thresholds = (None, medium, high)
-        while level > reached and value <= thresholds[level] - margin:
+        while level > reached and value <= thresholds[level - 1] - margin:
             level -= 1
     return Vote(level, now)
 
@@ -148,12 +151,14 @@ def _drying(
 
 
 def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> Decision:
+    co2_thresholds = (set_points.co2_medium, set_points.co2_high)
+    if set_points.co2_boost > 0:
+        co2_thresholds += (set_points.co2_boost,)
     co2_votes = {
         key: _update_vote(
             state.co2.get(key, Vote()),
             value,
-            set_points.co2_medium,
-            set_points.co2_high,
+            co2_thresholds,
             CO2_MARGIN,
             now,
         )
@@ -171,8 +176,7 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
         vote = _update_vote(
             state.humidity.get(source.key, Vote()),
             source.humidity,
-            set_points.humidity_medium,
-            set_points.humidity_high,
+            (set_points.humidity_medium, set_points.humidity_high),
             HUMIDITY_MARGIN,
             now,
         )
@@ -223,7 +227,10 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
             if low is not None and source.humidity - low >= set_points.spike_rise:
                 spike = Spike(source.key, low, now)
 
-    effective_co2 = max((v.level for v in co2_votes.values()), default=0)
+    co2_vote = max((v.level for v in co2_votes.values()), default=0)
+    # A third CO2 level asks for boost on top of high.
+    co2_boost = co2_vote > 2
+    effective_co2 = min(co2_vote, 2)
     target = max(effective_co2, effective_humidity)
 
     level, level_since = state.level, state.level_since
@@ -234,10 +241,12 @@ def decide(inputs: Inputs, set_points: SetPoints, state: State, now: float) -> D
 
     if spike is not None and spike.key not in readings:
         spike = None  # its source is gone
-    boost = spike is not None
+    boost = spike is not None or co2_boost
 
-    if boost:
+    if spike is not None:
         reason = "humidity_spike"
+    elif co2_boost:
+        reason = "co2_boost"
     elif effective_co2 and effective_humidity:
         reason = "co2_and_humidity"
     elif effective_co2:

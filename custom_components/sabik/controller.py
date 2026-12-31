@@ -58,6 +58,7 @@ def demand_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
 def _valid(set_points: SetPoints) -> bool:
     return (
         set_points.co2_medium < set_points.co2_high
+        and (set_points.co2_boost == 0 or set_points.co2_high < set_points.co2_boost)
         and set_points.humidity_medium < set_points.humidity_high
     )
 

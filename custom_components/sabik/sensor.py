@@ -179,7 +179,14 @@ DEMAND_SENSORS: tuple[SabikDemandSensorEntityDescription, ...] = (
     SabikDemandSensorEntityDescription(
         key="demand_reason",
         device_class=SensorDeviceClass.ENUM,
-        options=["none", "co2", "humidity", "co2_and_humidity", "humidity_spike"],
+        options=[
+            "none",
+            "co2",
+            "humidity",
+            "co2_and_humidity",
+            "humidity_spike",
+            "co2_boost",
+        ],
         value_fn=_demand_reason,
     ),
     _absolute_humidity("absolute_humidity_indoor"),

@@ -55,6 +55,46 @@ def test_co2_votes():
     assert (high.level, high.reason) == ("high", "co2")
 
 
+def _co2_steps(set_points, steps, state=None):
+    state = state or State()
+    results = []
+    for now, co2 in steps:
+        decision = decide(inputs(co2=co2), set_points, state, now)
+        state = decision.state
+        results.append((decision.level, decision.boost, decision.reason))
+    return results, state
+
+
+def test_co2_boost_is_off_by_default():
+    results, _ = _co2_steps(SP, [(0, 1950)])
+    assert results == [("high", False, "co2")]
+
+
+def test_co2_boost_starts_at_the_threshold_and_ends_under_the_margin():
+    results, _ = _co2_steps(
+        SetPoints(co2_boost=1200), [(0, 1199), (1, 1200), (2, 1101), (3, 1100)]
+    )
+    assert results == [
+        ("high", False, "co2"),
+        ("high", True, "co2_boost"),
+        ("high", True, "co2_boost"),
+        ("high", False, "co2"),
+    ]
+
+
+def test_co2_boost_keeps_through_a_short_sensor_gap_only():
+    results, _ = _co2_steps(
+        SetPoints(co2_boost=1200), [(0, 1300), (899, None), (900, None)]
+    )
+    assert [boost for _, boost, _ in results] == [True, True, False]
+
+
+def test_co2_boost_switched_off_while_it_runs():
+    _, state = _co2_steps(SetPoints(co2_boost=1200), [(0, 1300)])
+    results, _ = _co2_steps(SP, [(1, 1300)], state)
+    assert results == [("high", False, "co2")]
+
+
 def test_highest_co2_sensor_wins():
     step = Inputs(
         co2={"a": 500, "b": 1050},

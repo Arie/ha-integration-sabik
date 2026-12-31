@@ -71,6 +71,7 @@ async def test_bypass_timer(
 SET_POINT_DEFAULTS = {
     "number.sabik_co2_medium_threshold": 800,
     "number.sabik_co2_high_threshold": 1000,
+    "number.sabik_co2_boost_threshold": 0,
     "number.sabik_humidity_medium_threshold": 70,
     "number.sabik_humidity_high_threshold": 80,
     "number.sabik_humidity_spike_rise": 6,
@@ -126,6 +127,7 @@ async def test_threshold_order_error_reaches_the_service_call(
     [
         ("number.sabik_co2_medium_threshold", 400, 2000, 50, "ppm"),
         ("number.sabik_co2_high_threshold", 400, 2000, 50, "ppm"),
+        ("number.sabik_co2_boost_threshold", 0, 2000, 50, "ppm"),
         ("number.sabik_humidity_medium_threshold", 40, 95, 1, "%"),
         ("number.sabik_humidity_high_threshold", 40, 95, 1, "%"),
         ("number.sabik_humidity_spike_rise", 0, 20, 1, "%"),

@@ -189,7 +189,8 @@
           "co2": "CO2",
           "humidity": "Vocht",
           "co2_and_humidity": "CO2 en vocht",
-          "humidity_spike": "Vochtpiek"
+          "humidity_spike": "Vochtpiek",
+          "co2_boost": "CO2-boost"
         }
       },
       "absolute_humidity_indoor": {
@@ -307,6 +308,9 @@
       "co2_high_threshold": {
         "name": "CO2-drempel hoog"
       },
+      "co2_boost_threshold": {
+        "name": "CO2-drempel boost"
+      },
       "humidity_medium_threshold": {
         "name": "Vochtdrempel midden"
       },
@@ -343,7 +347,7 @@
       "message": "Buitentemperatuur {value} °C is lager dan het minimum voor zomerstand van {minimum} °C"
     },
     "threshold_order": {
-      "message": "De drempel voor medium moet lager zijn dan die voor hoog."
+      "message": "Drempels moeten oplopen: medium onder hoog, en hoog onder boost (tenzij boost 0 is)."
     }
   },
   "issues": {
