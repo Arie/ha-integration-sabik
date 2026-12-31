@@ -1,6 +1,6 @@
 # Sabik for Home Assistant
 
-[![Open your Home Assistant instance and add this repository to the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Arie&repository=ha-integration-sabik&category=integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Arie&repository=ha-integration-sabik&category=integration)
 
 A native Home Assistant integration for the S&P Sabik heat recovery units: the Sabik 210, 350, 500 and 600, including the enthalpy (E) and RF versions. It is tested on a Sabik 350.
 
@@ -52,10 +52,10 @@ The unit's factory settings are Modbus RTU, 19200 baud, 8 data bits, even parity
 
 ## Install
 
-Sabik installs from Home Assistant's built-in Marketplace, as a custom repository.
+Sabik installs from Home Assistant's built-in Marketplace.
 
-1. Open the **Marketplace** from **Settings**, open its menu and choose **Custom repositories**. Under **Add from a GitHub link**, enter `https://github.com/Arie/ha-integration-sabik` with type **Integration**. Or click the badge at the top of this page. The Marketplace asks you to connect GitHub first if you haven't yet.
-2. Find **Sabik** in the Marketplace and **Install** it.
+1. Open the **Marketplace** from **Settings** and search for **Sabik**. Or click the badge at the top of this page. The Marketplace asks you to connect GitHub first if you haven't yet.
+2. Open **Sabik** and **Install** it.
 3. Restart Home Assistant.
 
 New versions show up as an update in Home Assistant (`update.sabik`). Each update needs a restart.
