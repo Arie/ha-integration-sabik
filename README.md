@@ -2,7 +2,7 @@
 
 [![Open your Home Assistant instance and add this repository to the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Arie&repository=ha-integration-sabik&category=integration)
 
-A native Home Assistant integration for the S&P Sabik heat recovery unit (Sabik 350; other Sabik sizes with the same Modbus register map should work but are untested).
+A native Home Assistant integration for the S&P Sabik heat recovery units: the Sabik 210, 350, 500 and 600, including the enthalpy (E) and RF versions. It is tested on a Sabik 350.
 
 - Talks Modbus directly to the unit: over a USB/RS485 adapter on the Home Assistant host, or over the network through ser2net or an RS485 gateway.
 - Ships the Sabik dashboard card, which registers itself.
@@ -26,7 +26,21 @@ Requires Home Assistant **2026.11.0** or newer.
 
 ## Hardware
 
-You need an RS485 connection to the unit's Modbus port:
+### Supported units
+
+| Unit | Status |
+|---|---|
+| Sabik 350 | Tested |
+| Sabik 210, 500 and 600 | Same Modbus register list in S&P's manual, not tested |
+| Enthalpy (E) and RF versions of all four sizes | Same manual and register list, not tested |
+
+S&P publishes one installation manual for the whole series, with a single Modbus register list. The integration uses only registers from that list.
+
+### Connection
+
+You need an RS485 connection to the unit's Modbus port. That is connector 32 on the main circuit board, the same connector the optional SPCM (Connectair) module uses.
+
+Connect it in one of these ways:
 
 - **USB/RS485 adapter** plugged into the machine that runs Home Assistant (an FTDI-based adapter works well), or
 - the same adapter plugged into another machine (a Raspberry Pi, a server) running **ser2net**, or
